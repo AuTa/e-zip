@@ -7,15 +7,15 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use notify::{event, RecursiveMode, Watcher};
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, FileIdCache};
+use notify::{RecursiveMode, Watcher, event};
+use notify_debouncer_full::{DebounceEventResult, Debouncer, FileIdCache, new_debouncer};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 use unicode_normalization::UnicodeNormalization;
 use walkdir::WalkDir;
 
-use super::{archives_have_root_dir, sevenz_command, Archive, FilesModified, PasswordCommand};
+use super::{Archive, FilesModified, PasswordCommand, archives_have_root_dir, sevenz_command};
 use crate::config;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Type, Event)]
@@ -94,6 +94,7 @@ fn sevenz_test(archive: &Archive, password: Option<String>) -> Option<ArchiveCou
     }
     command.arg(&archive.path);
     let output = command.output().unwrap();
+    // TODO: https://docs.rs/duct/0.13.4/duct/
     if matches!(output.status.code(), Some(0)) {
         let mut archive_count = ArchiveCount { folder: 0, file: 0 };
         let output = String::from_utf8_lossy(&output.stdout);

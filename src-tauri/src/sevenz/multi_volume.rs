@@ -1,4 +1,7 @@
-use std::{borrow::Cow, path::{Path, PathBuf}};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 use regex::Regex;
 use serde::Serialize;
@@ -70,7 +73,7 @@ pub fn archive_multi_volume<P: AsRef<Path>>(
 }
 
 enum RankReplacer {
-    RarPart,
+    RarPart(usize), // TODO: https://blog.mmf.moe/post/rust-format-syntax/#%E5%AE%BD%E5%BA%A6width
     RNum,
     ExtNum,
 }
@@ -80,7 +83,7 @@ impl RankReplacer {
     /// returning a new String.
     fn replace(&self, rank: usize) -> String {
         match self {
-            RankReplacer::RarPart => format!(".part{}.rar", rank),
+            RankReplacer::RarPart(width) => format!(".part{:0width$}.rar", rank, width = width),
             RankReplacer::RNum => format!(".r{:02}", rank),
             RankReplacer::ExtNum => format!(".$ext.{:03}", rank),
         }
@@ -117,7 +120,7 @@ impl ArchiveMultiRank {
         let regex = RankReplacer::regex();
         let captures = regex.captures(&file_name)?;
         let (rank, replacer) = if let Some(rank) = captures.name("rarpart") {
-            (rank, RankReplacer::RarPart)
+            (rank, RankReplacer::RarPart(rank.as_str().len()))
         } else if let Some(rank) = captures.name("rnum") {
             (rank, RankReplacer::RNum)
         } else if let Some(rank) = captures.name("extnum") {
