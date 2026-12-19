@@ -1,7 +1,12 @@
-import type { Component } from 'solid-js'
+import { Button } from "shadcn-nsh/button";
 
-import { Button } from '~/components/ui/button'
-
-export const RemoveAllArchiveButton: Component<{ paths: string[]; onRemove: (path: string) => void }> = props => {  
-    return <Button on:click={()=> props.paths.map(path => props.onRemove(path))}>移除全部</Button>
+export function RemoveAllArchiveButton(props: {
+    paths: string[];
+    onRemove: (path: string) => void;
+}) {
+    return (
+        <Button size="sm" variant="secondary" onPress={() => props.paths.forEach(props.onRemove)}>
+            {"移除全部"}
+        </Button>
+    );
 }

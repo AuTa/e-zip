@@ -1,0 +1,26 @@
+{
+  "name": "e-zip",
+  "id": "com.example.ezip",
+  "entry": "App.tsx",
+  "version": "1.0.0",
+  "build": 1,
+  "locales": [
+  	"en-US",
+  	"zh-CN",
+  	"zh-Hant-TW",
+  	"ja-JP",
+  	"ko-KR",
+  	"de-DE",
+  	"fr-FR",
+  	"es-ES"
+  ],
+  "dependencies": {
+    "e-zip-native": {
+      "path": "ext/e-zip-native"
+    },
+    "shadcn-nsh": {
+      "github": "aningdev/shadcn-nsh",
+      "version": "^0.22.0"
+    }
+  }
+}

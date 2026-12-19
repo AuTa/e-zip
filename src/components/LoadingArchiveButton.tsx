@@ -1,17 +1,12 @@
-import { splitProps, type Component, type ComponentProps } from 'solid-js'
+import { Button } from "shadcn-nsh/button";
+import { Spinner } from "shadcn-nsh/spinner";
 
-import { Button } from '~/components/ui/button'
-import { cn } from '~/lib/utils'
-import { LoadingSpinner, type LoadingSpinnerProps } from './ui/loading-spinner'
+import { colors } from "../model";
 
-type LoadingArchiveButtonProps = ComponentProps<typeof Button> & LoadingSpinnerProps
-
-export const LoadingArchiveButton: Component<LoadingArchiveButtonProps> = props => {
-    const [local, others] = splitProps(props, ['class', 'type'])
-
+export function LoadingArchiveButton() {
     return (
-        <Button variant="ghost" size="sm" disabled class={cn('text-base px-2', local.class)} {...others}>
-            <LoadingSpinner type={local.type} />
+        <Button size="sm" variant="ghost" disabled>
+            <Spinner size="sm" tint={colors.accent} />
         </Button>
-    )
+    );
 }

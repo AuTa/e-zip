@@ -1,109 +1,34 @@
-import {
-    type Accessor,
-    createContext,
-    createEffect,
-    createResource,
-    createSignal,
-    type FlowComponent,
-    Match,
-    onMount,
-    type Setter,
-    Switch,
-    useContext,
-} from 'solid-js'
-import { createStore, type SetStoreFunction } from 'solid-js/store'
+/**
+ * 原：Config.tsx 用 Solid Context（useAppConfig）包装 config store，
+ *     通过 commands.getConfig / updateConfig 读写 config.toml。
+ * 现：模块级 signal + EZip.initConfig/updateConfig；appConfig 保留原字段和方法形状。
+ */
+import { signal } from "nsh";
+import { EZip, type AppConfigDto } from "e-zip-native";
 
-import { type AppConfig, commands, type Target } from '../bindings'
+const defaultConfig: AppConfigDto = {
+    target: { dir: "", canInput: false },
+    autoDelete: false,
+    passwords: [],
+};
 
-export const makeAppConfigContext = async () => {
-    const result = await commands.initConfig()
+export const config = signal<AppConfigDto>(defaultConfig);
 
-    if (result.status === 'error') {
-        throw new Error(result.error)
-    }
-
-    return createStore<AppConfig>(result.data)
-}
-type AppConfigContextType = {
-    target: Accessor<Target>
-    setTarget: SetStoreFunction<Target>
-    passwords: Accessor<string[]>
-    setPasswords: SetStoreFunction<string[]>
-    autoDelete: Accessor<boolean>
-    setAutoDelete: Setter<boolean>
+export function initConfig() {
+    void EZip.initConfig().then((loaded: AppConfigDto) => config.set(loaded));
 }
 
-export const AppConfigContext = createContext<AppConfigContextType>()
-
-export const AppConfigProvider: FlowComponent = props => {
-    const [appConfig] = createResource(async () => {
-        const result = await commands.initConfig()
-        if (result.status === 'error') {
-            throw new Error(result.error)
-        }
-        return result.data
-    })
-    const [configStore, setAppConfig] = createStore<AppConfig>({ target: { dir: '', canInput: false }, passwords: [], autoDelete: false })
-
-    const [, setTarget] = createStore(configStore.target)
-    const [, setPasswords] = createStore(configStore.passwords)
-
-    const config: AppConfigContextType = {
-        target: () => configStore.target,
-        setTarget: setTarget,
-        passwords: () => configStore.passwords,
-        setPasswords: setPasswords,
-        autoDelete: () => configStore.autoDelete,
-        setAutoDelete: setter => setAppConfig('autoDelete', setter),
-    }
-
-    const [inited, setInited] = createSignal(false)
-
-    createEffect(() => {
-        if (inited()) {
-            configStore.target
-            configStore.passwords
-            configStore.autoDelete
-            commands.updateConfig(configStore)
-        }
-    })
-
-    onMount(async () => {
-        const ac = appConfig()
-        if (!ac) return
-
-        config.setTarget(ac.target)
-        config.setPasswords(ac.passwords)
-        config.setAutoDelete(ac.autoDelete)
-
-        setInited(true)
-    })
-    return (
-        <Switch>
-            <Match when={appConfig.loading}>
-                <div>Loading...</div>
-            </Match>
-            <Match when={appConfig.error}>
-                <AppConfigContext.Provider value={config}>{props.children}</AppConfigContext.Provider>
-                <span>{appConfig.error.message}</span>
-            </Match>
-            <Match when={appConfig()}>
-                {value => {
-                    config.setAutoDelete(value().autoDelete)
-                    config.setPasswords(value().passwords)
-                    config.setTarget(value().target)
-                    setInited(true)
-                    return <AppConfigContext.Provider value={config}>{props.children}</AppConfigContext.Provider>
-                }}
-            </Match>
-        </Switch>
-    )
+export function saveConfig(next: AppConfigDto) {
+    config.set(next);
+    void EZip.updateConfig(next);
 }
 
-export function useAppConfig() {
-    const appConfig = useContext(AppConfigContext)
-    if (!appConfig) {
-        throw new Error('useAppConfigContext should be called inside its ContextProvider')
-    }
-    return appConfig
-}
+export const appConfig = {
+    target: () => config().target,
+    setTarget: (dir: string, canInput: boolean) =>
+        saveConfig({ ...config(), target: { dir, canInput } }),
+    passwords: () => config().passwords,
+    setPasswords: (passwords: string[]) => saveConfig({ ...config(), passwords }),
+    autoDelete: () => config().autoDelete,
+    setAutoDelete: (autoDelete: boolean) => saveConfig({ ...config(), autoDelete }),
+};

@@ -1,104 +1,55 @@
-import { open } from '@tauri-apps/plugin-dialog'
-import { type Component, type ContextProviderComponent, createContext, createEffect, createSignal, onMount, Show, useContext } from 'solid-js'
+/**
+ * 原：TargetDirProvider 持有 targetDir / canInput，用 Tauri dialog.open({ directory: true }) 选目录。
+ * 现：canInput 为 signal，路径仍存 AppConfig.target；目录选择改为 EZip.pickTargetDir。
+ */
+import { signal, View } from "nsh";
+import { EZip } from "e-zip-native";
+import { Button } from "shadcn-nsh/button";
+import { Input } from "shadcn-nsh/input";
+import { Label } from "shadcn-nsh/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "shadcn-nsh/tooltip";
 
-import { Button } from '~/components/ui/button'
-import { Flex } from '~/components/ui/flex'
-import { TextField, TextFieldInput, TextFieldLabel } from '~/components/ui/text-field'
-import { Toggle } from '~/components/ui/toggle'
-import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
-import { useAppConfig } from './Config'
+import { appConfig } from "./Config";
 
-export const makeTargetDirContext = (dir?: string) => {
-    return createSignal(dir ?? '')
-}
-type TargetDirContextType = ReturnType<typeof makeTargetDirContext>
+export const canInput = signal(false);
 
-export const TargetDirContext = createContext<TargetDirContextType>()
-
-export const TargetDirProvider: ContextProviderComponent<TargetDirContextType> = props => {
-    return <TargetDirContext.Provider value={props.value}>{props.children}</TargetDirContext.Provider>
-}
-
-export function useTargetDir() {
-    const targetDir = useContext(TargetDirContext)
-    if (!targetDir) {
-        throw new Error('useTargetDirContext should be called inside its ContextProvider')
-    }
-    return targetDir
-}
-
-export const TargetDir: Component = () => {
-    const { target, setTarget } = useAppConfig()
-    const [targetDir, setTargetDir] = useTargetDir()
-    const [canInput, setCanInput] = createSignal(target().canInput)
-
-    onMount(() => {
-        setTargetDir(target().dir)
-    })
-
-    createEffect(() => {
-        createEffect(() => setTarget('dir', targetDir()))
-        createEffect(() => setTarget('canInput', canInput()))
-    })
-
-    let input: HTMLInputElement | undefined
-
-    const dir = async () => {
-        const path = await open({
-            multiple: false,
-            directory: true,
-        })
-        if (path) {
-            setTargetDir(path)
-        }
-    }
-
-    const switchReadonly = () => {
-        setCanInput(prev => !prev)
-        if (input && canInput()) {
-            input.focus()
-        }
-    }
+export function TargetDir() {
+    const setDir = (dir: string) => appConfig.setTarget(dir, canInput());
+    const pick = () =>
+        void EZip.pickTargetDir().then((dir: string | null) => dir && setDir(dir));
 
     return (
-        <form onSubmit={e => e.preventDefault()}>
-            <TextField value={targetDir()} onChange={setTargetDir} readOnly={!canInput()}>
-                <Flex class="flex-wrap">
-                    <TextFieldLabel class="basis-full lg:basis-full sm:basis-auto my-2 font-semibold mr-2">解压路径</TextFieldLabel>
-                    <Flex class="flex-1">
-                        <TextFieldInput type="text" ref={input} class="pr-20" />
-                        <Flex justifyContent="end" class="w-auto ml-[-100%] mr-1">
-                            <Tooltip>
-                                <TooltipTrigger as={Button} type="reset" variant="ghost" size="sm" class="text-base px-2 w-9">
-                                    <div class="i-material-symbols-light-clear-all-rounded" />
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    {/* <TooltipArrow /> WHY NOT WORK！*/}
-                                    清空路径
-                                </TooltipContent>
-                            </Tooltip>
-                            <Toggle pressed={canInput()} onChange={switchReadonly} as="div" tabIndex={-1} class="px-0">
-                                {state => (
-                                    <Tooltip>
-                                        <TooltipTrigger as={Button} type="button" variant="ghost" size="sm" class="text-base px-2 w-9">
-                                            <Show
-                                                when={state.pressed()}
-                                                fallback={<div class="i-material-symbols-light-edit-off-outline-rounded" />}
-                                            >
-                                                <div class="i-material-symbols-light-edit-outline-rounded" />
-                                            </Show>
-                                        </TooltipTrigger>
-                                        <TooltipContent>{state.pressed() ? 'Edit' : 'Edit Off'}</TooltipContent>
-                                    </Tooltip>
-                                )}
-                            </Toggle>
-                        </Flex>
-                    </Flex>
-                    <Button onClick={dir} class="ml-2 min-w-20">
-                        选择
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <Label>{"解压路径"}</Label>
+            <Input
+                value={appConfig.target().dir}
+                readOnly={!canInput()}
+                placeholder="解压路径"
+                onValueChange={setDir}
+            />
+            <Tooltip>
+                <TooltipTrigger>
+                    <Button size="sm" variant="ghost" onPress={() => setDir("")}>
+                        {"清空"}
                     </Button>
-                </Flex>
-            </TextField>
-        </form>
-    )
+                </TooltipTrigger>
+                <TooltipContent>{"清空路径"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+                <TooltipTrigger>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => canInput.set(!canInput())}
+                    >
+                        {canInput() ? "编辑" : "只读"}
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>{canInput() ? "Edit" : "Edit Off"}</TooltipContent>
+            </Tooltip>
+            <Button size="sm" onPress={pick}>
+                {"选择"}
+            </Button>
+        </View>
+    );
 }

@@ -1,25 +1,31 @@
-import type { Component } from 'solid-js'
+/**
+ * 原：直接调用 commands.unzipArchives 并监听 events.unzipEvent。
+ * 现：EZip.unzipArchives 接受回调；目标目录/密码从 Config、Password 的 signal 读取。
+ */
+import type { ArchiveDto, UnzipEventDto } from "e-zip-native";
+import { EZip } from "e-zip-native";
+import { Button } from "shadcn-nsh/button";
 
-import { type Archive, commands, events, type UnzipedArchiveEvent } from '../bindings'
-import { Button } from '~/components/ui/button'
-import { usePasswordInput } from './Password'
-import { useTargetDir } from './TargetDir'
+import { appConfig } from "./Config";
+import { passwordInput } from "./Password";
 
-export const UnzipButton: Component<{
-    archives: Archive[]
-    onUnzipedArchive: (event: UnzipedArchiveEvent) => void
-}> = props => {
-    const [password] = usePasswordInput()
-    const [targetDir] = useTargetDir()
-
-    async function handleClick() {
-        const unlisten = await events.unzipedArchiveEvent.listen(e => props.onUnzipedArchive(e.payload))
-        await commands.unzipArchives(props.archives, targetDir(), password()).finally(() => unlisten())
-    }
-
+export function UnzipButton(props: {
+    archives: ArchiveDto[];
+    onUnzipedArchive: (event: UnzipEventDto) => void;
+}) {
     return (
-        <Button on:click={handleClick} type="button">
-            Unzip
+        <Button
+            size="sm"
+            onPress={() =>
+                void EZip.unzipArchives(
+                    props.archives,
+                    appConfig.target().dir,
+                    passwordInput() || null,
+                    props.onUnzipedArchive,
+                )
+            }
+        >
+            {"Unzip"}
         </Button>
-    )
+    );
 }

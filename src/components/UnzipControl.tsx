@@ -1,30 +1,38 @@
-import type { Component } from 'solid-js'
+/**
+ * 原：UnzipControl.tsx 组合 UnzipButton / RemoveAllArchiveButton / DeleteUnzipedArchiveButton。
+ * 现：files 用访问器传入（不是快照），保证新拖入的压缩包立即出现在按钮所用数据中。
+ */
+import { View } from "nsh";
+import type { UnzipEventDto } from "e-zip-native";
 
-import { UnzipButton } from './UnzipButton'
-import { RemoveAllArchiveButton } from './RemoveAllArchiveButton'
-import { DeleteUnzipedArchiveButton } from './DeleteUnzipedArchiveButton'
-import type { FileStore } from './ArchiveContents'
-import type { Archive, UnzipedArchiveEvent } from '~/bindings'
-import { Flex } from './ui/flex'
+import type { FileStore } from "../model";
+import { toArchiveDto } from "../utils";
+import { DeleteUnzipedArchiveButton } from "./DeleteUnzipedArchiveButton";
+import { RemoveAllArchiveButton } from "./RemoveAllArchiveButton";
+import { UnzipButton } from "./UnzipButton";
 
-export const UnzipControl: Component<{
-    files: {
-        files: FileStore[]
-    }
-    unzipedPaths: (string | string[])[]
-    recentlyUnzipedPath: string | string[]
-    onUnzipedArchive: (event: UnzipedArchiveEvent) => void
-    onRemove: (path: string) => void
-}> = props => {
+export function UnzipControl(props: {
+    files: () => FileStore[];
+    unzipedPaths: (string | string[])[];
+    recentlyUnzipedPath: string | string[];
+    onUnzipedArchive: (event: UnzipEventDto) => void;
+    onRemove: (path: string) => void;
+}) {
     return (
-        <Flex alignItems="start" justifyContent="start" class="gap-2">
-            <UnzipButton archives={props.files.files.map(f => f as Archive)} onUnzipedArchive={props.onUnzipedArchive} />
-            <RemoveAllArchiveButton paths={props.files.files.map(f => f.path)} onRemove={props.onRemove} />
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+            <UnzipButton
+                archives={props.files().map(toArchiveDto)}
+                onUnzipedArchive={props.onUnzipedArchive}
+            />
+            <RemoveAllArchiveButton
+                paths={props.files().map((file) => file.path)}
+                onRemove={props.onRemove}
+            />
             <DeleteUnzipedArchiveButton
                 paths={props.unzipedPaths}
                 recentlyUnzipedPath={props.recentlyUnzipedPath}
                 onRemove={props.onRemove}
             />
-        </Flex>
-    )
+        </View>
+    );
 }

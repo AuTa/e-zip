@@ -1,374 +1,336 @@
-import { TauriEvent, listen, type Event } from '@tauri-apps/api/event'
-import { For, Index, Match, Show, Switch, createSignal, type Component, type ComponentProps } from 'solid-js'
-import { createStore, produce } from 'solid-js/store'
-
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '~/components/ui/accordion'
-import { Badge } from '~/components/ui/badge'
-import { Flex } from '~/components/ui/flex'
-import { Grid } from '~/components/ui/grid'
-import { Label } from '~/components/ui/label'
-import { Separator } from '~/components/ui/separator'
-import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
-import { cn } from '~/lib/utils'
+/**
+ * 对应原 ArchiveContents.tsx：监听 DRAG_DROP、维护 files store、处理 show/refresh/unzip 事件。
+ * 原 Tauri listen + emit → 这里用面板内 onFileDrop + EZip 的 Callback。
+ * 原 createStore/produce → files signal + patchFile；version 递增后作为 Each key 强制行重建。
+ */
+import { signal, Text, View } from "nsh";
+import { EZip, type ArchiveContentsDto, type UnzipEventDto } from "e-zip-native";
 import {
-    commands,
-    events,
-    type Archive,
-    type ArchiveContents as SuperArchiveContents,
-    type Codepage,
-    type FsNode,
-    type ShowArchiveContentsEvent,
-    type UnzipedArchiveEvent,
-} from '../bindings'
-import { ArchiveContent } from './ArchiveContent'
-import { CodepageButton } from './CodepageButton'
-import { usePasswordInput } from './Password'
-import { RefreshArchiveButton } from './RefreshArchiveButton'
-import { RemoveArchiveButton } from './RemoveArchiveButton'
-import { UnzipControl } from './UnzipControl'
-import { LoadingArchiveButton } from './LoadingArchiveButton'
+    Accordion,
+    AccordionHeader,
+    AccordionItem,
+    AccordionPanel,
+    AccordionTrigger,
+} from "shadcn-nsh/accordion";
+import { Badge } from "shadcn-nsh/badge";
+import { Label } from "shadcn-nsh/label";
+import { Separator } from "shadcn-nsh/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "shadcn-nsh/tooltip";
 
-export type FileTree = {
-    value: FsNode
-    children: FileTree[]
-    unziped: boolean
+import { appConfig } from "./Config";
+import { passwordInput } from "./Password";
+import { colors, type FileStore } from "../model";
+import {
+    countTree,
+    createFileCount,
+    fileTreeFromDto,
+    fileUrlToPath,
+    isUnzipCompleted,
+    markUnzipped,
+    toArchiveDto,
+} from "../utils";
+import { ArchiveContent } from "./ArchiveContent";
+import { CodepageButton } from "./CodepageButton";
+import { LoadingArchiveButton } from "./LoadingArchiveButton";
+import { RefreshArchiveButton } from "./RefreshArchiveButton";
+import { RemoveArchiveButton } from "./RemoveArchiveButton";
+import { UnzipControl } from "./UnzipControl";
+
+const files = signal<FileStore[]>([]);
+const expanded = signal<string[]>([]);
+const unzipedPaths = signal<(string | string[])[]>([]);
+const recentlyUnzipedPath = signal<string | string[]>("");
+const dropActive = signal(false);
+
+let nextId = 0;
+
+// 原 produce(setFiles, ...) 就地更新；这里替换数组元素并递增 version，确保 Each 行重建。
+function patchFile(id: number, patch: (file: FileStore) => FileStore) {
+    files.set(
+        files().map((file) =>
+            file.id === id ? { ...patch(file), version: file.version + 1 } : file,
+        ),
+    );
 }
 
-const defaultFileTree: FileTree = { value: { type: 'None' }, children: [], unziped: false }
-
-type ArchiveContents = Omit<SuperArchiveContents, 'contents'> & {
-    contents: FileTree
-}
-
-type ArchiveExtend = {
-    count: FileCounter
-    unzippingFile: string
-    unzipStatus: null | 'Running' | 'Completed'
-}
-
-export type FileStore = ArchiveContents & ArchiveExtend & { id: number }
-
-function newArchiveContents(path: string): ArchiveContents {
+function newFileStore(path: string): FileStore {
     return {
+        id: nextId++,
+        version: 0,
         path,
-        contents: defaultFileTree,
         password: null,
         codepage: null,
         multiVolume: null,
         hasRootDir: false,
+        contents: fileTreeFromDto([]),
+        count: createFileCount(),
+        unzippingFile: "",
+        unzipStatus: null,
+    };
+}
+
+function fileName(file: FileStore): string {
+    return file.path.split(/[\\/]/).pop() ?? file.path;
+}
+
+function fileRunning(file: FileStore): boolean {
+    return file.unzipStatus === "Running";
+}
+
+function fileComplete(file: FileStore): boolean {
+    return isUnzipCompleted(file);
+}
+
+function applyContents(id: number, data: ArchiveContentsDto) {
+    const path = data.multiVolume?.volumes[0] ?? data.path;
+    patchFile(id, (file) => {
+        const next: FileStore = {
+            ...file,
+            path,
+            password: data.password,
+            codepage: data.codepage,
+            multiVolume: data.multiVolume,
+            hasRootDir: data.hasRootDir,
+            contents: fileTreeFromDto(data.contents),
+        };
+        next.count = countTree(next);
+        return next;
+    });
+    expanded.set([...new Set([...expanded(), `item-${id}`])]);
+}
+
+async function listArchives(stores: FileStore[]) {
+    if (stores.length === 0) return;
+    await EZip.showArchivesContents(
+        stores.map((file) => file.path),
+        passwordInput(),
+        (event) => {
+            const result = event.result;
+            if (result.status !== "ok") return;
+            const data = result.data;
+            const match = files().find(
+                (file) =>
+                    file.path === data.path ||
+                    file.path === data.multiVolume?.actualPath ||
+                    data.multiVolume?.volumes.includes(file.path),
+            );
+            if (match) {
+                applyContents(match.id, data);
+                return;
+            }
+            if (files().length === 1) applyContents(files()[0].id, data);
+        },
+    );
+}
+
+export function addPaths(paths: string[]) {
+    const existing = new Set(files().map((file) => file.path));
+    const fresh = paths
+        .filter((path) => path && !existing.has(path))
+        .map((path) => {
+            const file = newFileStore(path);
+            existing.add(path);
+            return file;
+        });
+    if (fresh.length === 0) return;
+    files.set([...files(), ...fresh]);
+    void listArchives(fresh);
+}
+
+function removeArchive(path: string) {
+    const removed = files().find(
+        (file) => file.path === path || file.multiVolume?.volumes.includes(path),
+    );
+    files.set(
+        files().filter(
+            (file) => file.path !== path && !file.multiVolume?.volumes.includes(path),
+        ),
+    );
+    if (removed) {
+        expanded.set(expanded().filter((item) => item !== `item-${removed.id}`));
+        const paths = removed.multiVolume?.volumes ?? removed.path;
+        unzipedPaths.set(unzipedPaths().filter((item) => item !== paths));
+        if (recentlyUnzipedPath() === paths) recentlyUnzipedPath.set("");
     }
 }
 
-const defaultArchiveExtend: ArchiveExtend = {
-    count: createFileCount(),
-    unzippingFile: '',
-    unzipStatus: null,
+async function refreshArchive(file: FileStore) {
+    patchFile(file.id, (current) => {
+        const next: FileStore = {
+            ...current,
+            contents: fileTreeFromDto([]),
+            count: createFileCount(),
+            unzippingFile: "",
+            unzipStatus: null,
+        };
+        return next;
+    });
+    await EZip.refreshArchiveContents(
+        toArchiveDto(file),
+        passwordInput(),
+        (event) => {
+            if (event.result.status !== "ok") return;
+            applyContents(file.id, event.result.data);
+        },
+    );
 }
 
-function newFileStore(path: string, id: number): FileStore {
-    return {
-        ...newArchiveContents(path),
-        ...defaultArchiveExtend,
-        id: id,
+function deletePaths(paths: (string | string[])[]) {
+    void EZip.deleteArchives(paths.flat(), (event) => {
+        if (!event.error) removeArchive(event.path);
+    });
+}
+
+// 原 unzip event 监听：Running 更新状态，Ok(path) 标记文件树节点，Completed 检查是否全解压完成。
+function handleUnzipedFile(event: UnzipEventDto) {
+    const status = event.status;
+    const match = files().find(
+        (file) =>
+            file.path === event.archivePath ||
+            file.multiVolume?.volumes.includes(event.archivePath),
+    );
+    if (!match) return;
+
+    if (status.type === "running") {
+        patchFile(match.id, (file) => ({ ...file, unzipStatus: "Running" }));
+        return;
+    }
+
+    if (status.type === "ok") {
+        patchFile(match.id, (file) => {
+            const marked = markUnzipped(file.contents, status.path.split(/[\\/]/).filter(Boolean));
+            const next: FileStore = {
+                ...file,
+                unzippingFile: marked ?? file.unzippingFile,
+            };
+            next.count = countTree(next);
+            return next;
+        });
+        return;
+    }
+
+    patchFile(match.id, (file) => ({ ...file, unzipStatus: "Completed" }));
+    const completed = files().find((file) => file.id === match.id);
+    if (completed && isUnzipCompleted(completed)) {
+        const paths = completed.multiVolume?.volumes ?? completed.path;
+        unzipedPaths.set([...unzipedPaths(), paths]);
+        recentlyUnzipedPath.set(paths);
+        if (appConfig.autoDelete()) deletePaths([paths]);
     }
 }
 
-// [fileCount, unzipedCount]
-interface FileCounter {
-    dir: [number, number]
-    file: [number, number]
-}
-
-function createFileCount(): FileCounter {
-    return {
-        dir: [0, 0],
-        file: [0, 0],
-    }
-}
-
-export const ArchiveContentsComponent: Component<ComponentProps<'div'>> = props => {
-    const [files, setFiles] = createStore({ files: [] as FileStore[] })
-    const [unzipedPaths, setUnzipedPaths] = createStore([] as (string | string[])[])
-    const [recentlyUnzipedPath, setRecentlyUnzipedPath] = createSignal<string | string[]>('')
-    const [password] = usePasswordInput()
-
-    const [expandedItem, setExpandedItem] = createSignal<string[]>([])
-
-    listen(TauriEvent.DRAG_DROP, async event => {
-        const payload = event.payload as { paths: string[]; position: { x: number; y: number } }
-        const { paths } = payload
-        let id = files.files.length === 0 ? 0 : files.files[files.files.length - 1].id + 1
-        const path2Files = paths
-            .filter(p => !files.files.some(f => f.path === p))
-            .map(p => {
-                return newFileStore(p, id++)
-            })
-        setFiles('files', [...files.files, ...path2Files])
-        const unlisten = await events.showArchiveContentsEvent.listen(event => onDragDrop(event))
-        await commands.showArchivesContents(paths, password()).finally(() => unlisten())
-    })
-
-    const onDragDrop = (event: Event<ShowArchiveContentsEvent>) => {
-        const result = event.payload
-        console.log(result)
-        if (result.status === 'error') {
-            const error = result.error
-            if (typeof error === 'string') {
-            } else if ('UnsupportedFile' in error) {
-                console.error('UnsupportedFile', error.UnsupportedFile)
-                setFiles(
-                    'files',
-                    files.files.filter(f => f.path !== error.UnsupportedFile),
-                )
-            }
-            return
-        }
-        const ac = result.data as ArchiveContents
-        let path = ac.path
-        if (ac.multiVolume) {
-            const actualPath = ac.multiVolume.actualPath
-            if (path !== actualPath && files.files.some(f => f.path === path)) {
-                setFiles(
-                    'files',
-                    files.files.filter(f => f.path !== actualPath),
-                )
-            } else {
-                path = actualPath
-            }
-        }
-        setFiles(
-            'files',
-            f => f.path === path,
-            produce(file => {
-                file.password = ac.password
-                file.contents = ac.contents
-                file.codepage = ac.codepage
-                file.hasRootDir = ac.hasRootDir
-                file.count = handleFileCount(ac.contents, ac.hasRootDir)
-                if (ac.multiVolume) {
-                    file.path = ac.multiVolume.volumes[0] ?? path
-                    file.multiVolume = ac.multiVolume
-                }
-                setExpandedItem(prev => [...prev, `item-${file.id}`])
-            }),
-        )
-    }
-
-    const handleFileCount = (contents: FileTree, hasRootDir: boolean): FileCounter => {
-        const count = createFileCount()
-        // 如果没有根文件夹, 解压的时候会添加.
-        if (!hasRootDir) {
-            count.dir[0] += 1
-        }
-        const handleSetCount = (contents: FileTree) => {
-            switch (contents.value.type) {
-                case 'Dir':
-                    count.dir[0] += 1
-                    break
-                case 'File':
-                    count.file[0] += 1
-            }
-            contents.children.forEach(handleSetCount)
-        }
-
-        handleSetCount(contents)
-
-        return count
-    }
-
-    const handleUnzipedFile = (event: UnzipedArchiveEvent) => {
-        const [archivePath, unzipedArchiveStatus] = event
-        if (typeof unzipedArchiveStatus === 'string') {
-            if (unzipedArchiveStatus === 'Running') {
-                setFiles('files', file => file.path === archivePath, 'unzipStatus', 'Running')
-                return
-            }
-            if (unzipedArchiveStatus === 'Completed') {
-                const index = files.files.findIndex(f => f.path === archivePath)
-                if (index === -1) {
-                    return
-                }
-                setFiles('files', file => file.path === archivePath, 'unzipStatus', 'Completed')
-                const fileStore = files.files[index]
-                if (isUnzipComplated(fileStore.id)) {
-                    const paths = fileStore.multiVolume ? fileStore.multiVolume.volumes : fileStore.path
-                    setUnzipedPaths(unzipedPaths.length, paths)
-                    setRecentlyUnzipedPath(paths)
-                }
-                return
-            }
-        }
-
-        const parts = unzipedArchiveStatus.Ok.split(/[\\\/]/)
-        outerLoop: for (const fileStore of files.files) {
-            if (fileStore.path !== archivePath) {
-                continue
-            }
-            let [contents] = createStore(fileStore.contents)
-            const [, setCount] = createStore(fileStore.count)
-            const [, setFileStore] = createStore(fileStore)
-            for (const [i, part] of parts.entries()) {
-                // 如果没有根文件夹, 解压的时候会添加, 所以要从第一个开始.
-                const addRootDir = i === 0 && !fileStore.hasRootDir
-                const [children, setChildren] = addRootDir ? createStore([contents]) : createStore(contents.children)
-                for (const [j, child] of children.entries()) {
-                    const value = child.value
-                    // NOTE: Unicode 的归一化方法（如 NFC 和 NFD）：
-                    // - NFC（Normalization Form C）：将字符组合为单一的字符.
-                    // - NFD（Normalization Form D）：将字符分解为基本字符和附加符号.
-                    if (('name' in value && value.name.normalize('NFC') === part.normalize('NFC')) || value.type === 'None') {
-                        if (i === parts.length - 1) {
-                            if (!child.unziped) {
-                                setChildren(j, 'unziped', true)
-                                setFileStore('unzippingFile', part)
-                                switch (value.type) {
-                                    case 'None':
-                                    case 'Dir':
-                                        setCount('dir', 1, prev => prev + 1)
-                                        break
-                                    case 'File':
-                                        setCount('file', 1, prev => prev + 1)
-                                }
-                            }
-                            break outerLoop
-                        }
-                        ;[contents] = createStore(child) // WHY add semicolons? https://web.archive.org/web/20120615060024/inimino.org/%7Einimino/blog/javascript_semicolons#:~:text=a%20string%22.length-,Unfortunately,-%2C%20there%20are%20five
-                        break
-                    }
-                }
-            }
-        }
-    }
-
-    const isUnzipComplated = (id: number) => {
-        const count = files.files.find(f => f.id === id)?.count
-        if (!count) return false
-        return (count.dir[1] > 0 || count.file[1] > 0) && count.dir[0] === count.dir[1] && count.file[0] === count.file[1]
-    }
-
-    const removeArchive = (path: string) => {
-        const fileStore = files.files.find(f => f.path === path)
-        const paths = fileStore?.multiVolume ? fileStore.multiVolume.volumes : path
-
-        setFiles(
-            'files',
-            files.files.filter(f => f.path !== path),
-        )
-        setUnzipedPaths(unzipedPaths.filter(p => p !== paths))
-        if (recentlyUnzipedPath() === paths) {
-            setRecentlyUnzipedPath('')
-        }
-        setExpandedItem(prev => prev.filter(item => item !== `item-${fileStore?.id}`))
-    }
-
-    const refreshArchive = async (path: string) => {
-        const file = files.files.find(f => f.path === path)
-        setFiles(
-            'files',
-            file => file.path === path,
-            produce(file => {
-                Object.assign(file, defaultArchiveExtend)
-                file.contents = defaultFileTree
-            }),
-        )
-        const unlisten = await events.showArchiveContentsEvent.listen(event => onDragDrop(event))
-        await commands.refreshArchiveContents(file as Archive, password()).finally(() => unlisten())
-    }
-
-    const handleSetCodepage = (path: string, codepage: Codepage | null) => {
-        setFiles('files', file => file.path === path, 'codepage', codepage)
-    }
-
+export function ArchiveContents() {
     return (
-        <Grid class={cn(props.class, 'm-2', 'grid-rows-[auto_auto_minmax(0,1fr)]')}>
-            <Label class="basis-full my-2 font-semibold leading-none">压缩内容</Label>
+        <View style={{ flex: 1, gap: 8, padding: 8 }}>
+            <Label>{"压缩内容"}</Label>
             <UnzipControl
                 files={files}
-                unzipedPaths={unzipedPaths}
+                unzipedPaths={unzipedPaths()}
                 recentlyUnzipedPath={recentlyUnzipedPath()}
                 onUnzipedArchive={handleUnzipedFile}
                 onRemove={removeArchive}
             />
-            <Accordion multiple value={expandedItem()} onChange={setExpandedItem} class="mt-4 overflow-auto scrollbar-none">
-                <For each={files.files}>
-                    {item => (
-                        <AccordionItem value={`item-${item.id}`} class="">
-                            <AccordionTrigger class="w-full hover:decoration-none">
-                                <Flex justifyContent="start" class="flex-wrap min-w-50% gap-1 text-xs">
-                                    <Tooltip fitViewport={true}>
-                                        {/* placement start&end error. */}
-                                        <TooltipTrigger
-                                            as="span"
-                                            class="basis-full text-align-left text-sm font-semibold truncate hover:(inline-flex)"
-                                            classList={{ 'color-violet-400': isUnzipComplated(item.id) }}
-                                        >
-                                            {item.path.split(/[\\\/]/).pop()}
-                                        </TooltipTrigger>
-                                        <TooltipContent class="text-xs text-wrap">{item.path}</TooltipContent>
-                                    </Tooltip>
-                                    <Separator />
-                                    <span class="text-muted-foreground">{`📁${item.count.dir[1]}/${item.count.dir[0]}`}</span>
-                                    <span class="text-muted-foreground">{`📄${item.count.file[1]}/${item.count.file[0]}`}</span>
 
-                                    <Show when={item.multiVolume}>
-                                        {value => (
-                                            <Tooltip>
-                                                <TooltipTrigger as={Badge} variant="outline" class="">
-                                                    分卷：{value().volumes.length}
-                                                </TooltipTrigger>
-                                                <TooltipContent class="text-xs">
-                                                    <For each={value().volumes}>{volume => <div>{volume.split(/[\\\/]/).pop()}</div>}</For>
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        )}
-                                    </Show>
-                                </Flex>
-                                <Switch
-                                    fallback={
-                                        <RefreshArchiveButton
-                                            onRefresh={() => refreshArchive(item.path)}
-                                            class="flex-shrink-0"
-                                            disabled={item.unzipStatus === 'Running'}
+            <View
+                style={{
+                    flex: 1,
+                    backgroundColor: dropActive() ? colors.accentSoft : colors.panel,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    padding: 8,
+                }}
+                onFileDragEnter={() => dropActive.set(true)}
+                onFileDragLeave={() => dropActive.set(false)}
+                onFileDrop={(event: { uris: string[] }) => {
+                    dropActive.set(false);
+                    addPaths(event.uris.map(fileUrlToPath));
+                }}
+            >
+                <Accordion
+                    multiple
+                    value={expanded()}
+                    onValueChange={(value) => expanded.set(value)}
+                >
+                    {/* key 加 version：原 Solid store 的深层更新在 NSH 中不会自动重绘行，需重建。 */}
+                    <Each of={files()} key={(item) => `${item.id}-${item.version}`}>
+                        {(item) => (
+                            <AccordionItem value={`item-${item().id}`}>
+                                <AccordionHeader>
+                                    <AccordionTrigger>
+                                        <Tooltip>
+                                            <TooltipTrigger>
+                                                <Text
+                                                    style={{
+                                                        fontSize: 13,
+                                                        fontWeight: "600",
+                                                        color: fileComplete(item()) ? colors.violet : colors.ink,
+                                                    }}
+                                                >
+                                                    {fileName(item())}
+                                                </Text>
+                                            </TooltipTrigger>
+                                            <TooltipContent>{item().path}</TooltipContent>
+                                        </Tooltip>
+                                        <Separator orientation="vertical" />
+                                        <Text style={{ fontSize: 12, color: colors.muted }}>
+                                            {`📁${item().count.dir[1]}/${item().count.dir[0]}`}
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: colors.muted }}>
+                                            {`📄${item().count.file[1]}/${item().count.file[0]}`}
+                                        </Text>
+                                        <If when={item().multiVolume}>
+                                            <Badge tone="info">
+                                                {`分卷：${item().multiVolume?.volumes.length ?? 0}`}
+                                            </Badge>
+                                        </If>
+                                        <If when={fileRunning(item())}>
+                                            <LoadingArchiveButton />
+                                        </If>
+                                        <If when={!fileRunning(item())}>
+                                            <RefreshArchiveButton
+                                                onRefresh={() => void refreshArchive(item())}
+                                            />
+                                        </If>
+                                        <RemoveArchiveButton
+                                            onRemove={() => removeArchive(item().path)}
+                                            disabled={files().some((file) => fileRunning(file))}
                                         />
-                                    }
-                                >
-                                    <Match when={item.unzipStatus === 'Running'}>
-                                        <LoadingArchiveButton type="long" class="flex-shrink-0" />
-                                    </Match>
-                                </Switch>
-
-                                <RemoveArchiveButton
-                                    onRemove={() => removeArchive(item.path)}
-                                    class="flex-shrink-0"
-                                    disabled={files.files.some(f => f.unzipStatus === 'Running')}
-                                />
-                            </AccordionTrigger>
-                            <AccordionContent>
-                                <Flex justifyContent='start' class='gap-1'>
-                                    <CodepageButton
-                                        codepage={item.codepage}
-                                        setCodepage={(codepage: Codepage | null) => handleSetCodepage(item.path, codepage)}
-                                        onRefresh={() => refreshArchive(item.path)}
-                                    />
-                                    <Show when={item.password}>
-                                        <Badge class="">{item.password}</Badge>
-                                    </Show>
-                                    <Show when={item.unzippingFile}>
-                                        <span class="text-muted-foreground">Unzipping: {item.unzippingFile}</span>
-                                    </Show>
-                                </Flex>
-                                <Accordion collapsible>
-                                    <Index each={item.hasRootDir ? item.contents.children : [item.contents]}>
-                                        {child => <ArchiveContent contents={child()} />}
-                                    </Index>
-                                </Accordion>
-                            </AccordionContent>
-                        </AccordionItem>
-                    )}
-                </For>
-            </Accordion>
-        </Grid>
-    )
+                                    </AccordionTrigger>
+                                </AccordionHeader>
+                                <AccordionPanel>
+                                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                                        <CodepageButton
+                                            codepage={item().codepage ?? null}
+                                            setCodepage={(codepage) => {
+                                                const current = item();
+                                                patchFile(current.id, (file) => ({ ...file, codepage }));
+                                                void refreshArchive({ ...current, codepage });
+                                            }}
+                                            onRefresh={() => void refreshArchive(item())}
+                                        />
+                                        <If when={item().password}>
+                                            <Badge tone="info">{item().password ?? ""}</Badge>
+                                        </If>
+                                        <If when={item().unzippingFile}>
+                                            <Text style={{ fontSize: 12, color: colors.muted }}>
+                                                {`Unzipping: ${item().unzippingFile}`}
+                                            </Text>
+                                        </If>
+                                    </View>
+                                    <Accordion multiple>
+                                        <Each of={item().hasRootDir ? item().contents.children : [item().contents]}>
+                                            {(child) => (
+                                                <ArchiveContent contents={child()} />
+                                            )}
+                                        </Each>
+                                    </Accordion>
+                                </AccordionPanel>
+                            </AccordionItem>
+                        )}
+                    </Each>
+                </Accordion>
+            </View>
+        </View>
+    );
 }
-
-export default ArchiveContents

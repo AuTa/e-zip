@@ -1,14 +1,13 @@
-import type { Component } from 'solid-js'
+import { View } from "nsh";
 
-import { Flex } from '~/components/ui/flex'
-import { Password } from './Password'
-import { TargetDir } from './TargetDir'
+import { Password } from "./Password";
+import { TargetDir } from "./TargetDir";
 
-export const UnzipSetting: Component = () => {
+export function UnzipSetting() {
     return (
-        <Flex flexDirection="col" alignItems="stretch" justifyContent="start" class="flex-1 <lg:max-w-full max-w-[1fr] min-w-xs p-2 gap-2">
+        <View style={{ flex: 1, flexDirection: "column", alignItems: "stretch", gap: 8, padding: 8 }}>
             <TargetDir />
             <Password />
-        </Flex>
-    )
+        </View>
+    );
 }

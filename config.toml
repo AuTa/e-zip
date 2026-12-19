@@ -1,0 +1,6 @@
+autoDelete = false
+passwords = []
+
+[target]
+dir = ""
+canInput = false

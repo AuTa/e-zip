@@ -1,3 +1,5 @@
 {
-    "unot.variantGroup": false
+    "unot.variantGroup": false,
+    "notebook.globalToolbar": false,
+    "notebook.insertToolbarLocation": "hidden"
 }
