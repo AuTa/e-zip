@@ -13,8 +13,7 @@ use codepage::{
 use lru::LruCache;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumIter, IntoEnumIterator, VariantNames};
-use time::{format_description::well_known::Iso8601, OffsetDateTime, PrimitiveDateTime};
-use time_tz::{system::get_timezone, PrimitiveDateTimeExt};
+use jiff::{civil::DateTime, tz::TimeZone, ZonedDateTime};
 
 use crate::config;
 use error::SevenzError;
@@ -107,7 +106,7 @@ pub fn archives_have_root_dir() -> MutexGuard<'static, HashMap<PathBuf, bool>> {
         .expect("Let's hope the lock isn't poisoned")
 }
 
-type FilesModified = HashMap<String, Option<OffsetDateTime>>;
+type FilesModified = HashMap<String, Option<ZonedDateTime>>;
 
 static FILES_MODIFIED: LazyLock<Mutex<LruCache<PathBuf, FilesModified>>> =
     LazyLock::new(|| Mutex::new(LruCache::new(NonZeroUsize::new(1_000).unwrap())));
@@ -305,14 +304,14 @@ const LIST_COMMAND_ARGS: [&str; 3] = ["l", "-slt", "-sccUTF-8"];
 pub struct OutputFile {
     path: String,
     is_dir: bool,
-    modified: Option<OffsetDateTime>,
+    modified: Option<ZonedDateTime>,
 }
 
 impl OutputFile {
     pub fn cache_modified(&self, archive_path: PathBuf) {
         let mut binding = FILES_MODIFIED.lock().unwrap();
         let map = binding.get_or_insert_mut(archive_path, FilesModified::new);
-        map.insert(self.path.clone(), self.modified);
+        map.insert(self.path.clone(), self.modified.clone());
     }
 }
 
@@ -330,7 +329,7 @@ enum LineType {
     Path(String),
     Folder(bool),
     Attributes(bool),
-    Modified(OffsetDateTime),
+    Modified(ZonedDateTime),
     Volumes(usize),
 }
 
@@ -364,10 +363,12 @@ impl LineType {
                 Prefix::Attributes => LineType::Attributes(value.starts_with("D")),
                 Prefix::Modified => {
                     let date = value.replace(" ", "T");
-                    // date.push('Z'); PrimitiveDateTime not need timezone, but OffsetDateTime need.
-                    let datetime = PrimitiveDateTime::parse(&date, &Iso8601::DEFAULT).unwrap();
-                    let offset_datetime = datetime.assume_timezone_utc(get_timezone().unwrap());
-                    LineType::Modified(offset_datetime)
+                    // 7z 输出的是本地时间（无时区），按系统时区解释成带时区的时刻。
+                    let datetime: DateTime = date.parse().unwrap();
+                    let zoned = datetime
+                        .to_zoned_datetime(TimeZone::system())
+                        .unwrap();
+                    LineType::Modified(zoned)
                 }
                 Prefix::Volumes => LineType::Volumes(value.parse().unwrap()),
             })
@@ -412,7 +413,7 @@ fn sevenz_list_command<P: AsRef<Path>>(
             let output_files = groups.iter().map(|group| {
                 let mut path: String = "".to_string();
                 let mut is_dir: bool = false;
-                let mut modified: Option<OffsetDateTime> = None;
+                let mut modified: Option<ZonedDateTime> = None;
                 for line in group {
                     match LineType::new(line) {
                         Some(LineType::Path(s)) => {

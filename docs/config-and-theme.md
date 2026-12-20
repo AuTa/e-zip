@@ -23,4 +23,4 @@ TSX 启动时 `initConfig(win)` 做三件事：
 
 两者都做输入归一化，`normalizeTheme` 和 `normalizeColorScheme` 把非法值落回 `system`。`applyTheme` 在 `system` 下选 `nativeTheme()`，其余按 id 查表。这样配置文件里即使出现旧值或手写错误，界面也不会进入未定义状态。
 
-根 `App.tsx` 在挂载前先 `selectTheme(nativeTheme())`，让首个画面就用平台主题；随后 `initConfig` 再用保存的值覆盖。窗口隐藏系统标题栏并自绘 `TitleBar`，它只覆盖主区顶部：左侧是折叠按钮，右侧是主题与配色选择器，中间留空；`TitleBar` 自动避开左侧 macOS 与右侧 Windows/Linux 的系统控件。边栏顶天且半透明，顶部留出 `TITLE_BAR_HEIGHT` 避开 macOS 红黄绿按钮，标题 `e-zip` 放在其下方的头部；折叠宽度 56，图标保持 24px 不缩小。窗口透明、毛玻璃材质与 `nsh.json` 的启动预设见 [nsh-base.md](nsh-base.md)。默认尺寸 1000×700、最小 640×480 写在 `Window` 上，配置里保存的尺寸在启动时通过 `setBounds()` 覆盖默认值。
+根 `App.tsx` 在挂载前先 `selectTheme(nativeTheme())`，让首个画面就用平台主题；随后 `initConfig` 再用保存的值覆盖。窗口隐藏系统标题栏并自绘 `TitleBar`，它只覆盖主区顶部：左侧是折叠按钮，右侧是主题与配色选择器，中间留空；`TitleBar` 自动避开左侧 macOS 与右侧 Windows/Linux 的系统控件。边栏顶天且半透明，顶部留出 `TITLE_BAR_HEIGHT` 避开 macOS 红黄绿按钮，标题 `e-zip` 放在其下方的头部；折叠宽度 72（容得下 macOS 三个交通灯，避免右边界线切过系统控件），图标保持 24px 不缩小。窗口透明、毛玻璃材质与 `nsh.json` 的启动预设见 [nsh-base.md](nsh-base.md)。默认尺寸 1000×700、最小 640×480 写在 `Window` 上，配置里保存的尺寸在启动时通过 `setBounds()` 覆盖默认值。

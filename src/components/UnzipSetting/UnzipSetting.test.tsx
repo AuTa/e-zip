@@ -50,14 +50,15 @@ test("标签独占一行，输入框占中段，操作按钮在输入框内且�
 
     const passwordLabel = app.layout("id:password-label")!;
     const passwordInput = app.layout("id:password-input")!;
+    const passwordField = app.layout("id:password-field")!;
     const passwordDelete = app.layout("id:password-delete")!;
     const passwordAdd = app.layout("id:password-add")!;
 
     expect(passwordLabel.y + passwordLabel.height).toBeLessThan(passwordInput.y);
     expect(passwordInput.width).toBeGreaterThan(180);
-    expect(passwordDelete.x).toBeGreaterThan(passwordInput.x);
-    expect(passwordDelete.x + passwordDelete.width).toBeLessThan(passwordInput.x + passwordInput.width);
-    expect(passwordAdd.x).toBeGreaterThan(passwordInput.x + passwordInput.width);
+    expect(passwordDelete.x).toBeGreaterThan(passwordField.x);
+    expect(passwordDelete.x + passwordDelete.width).toBeLessThan(passwordField.x + passwordField.width);
+    expect(passwordAdd.x).toBeGreaterThan(passwordField.x + passwordField.width);
     expect(Math.abs(passwordAdd.y - passwordInput.y)).toBeLessThan(2);
 });
 
@@ -71,15 +72,28 @@ test("密码与解压路径的输入框同宽同高", async () => {
     expect(dirField.height).toBe(passwordField.height);
 });
 
-test("密码删除与展开箭头的间距和解压路径两个按钮一致", async () => {
+test("两排图标左右对齐", async () => {
+    const app = await setup();
+    const clear = app.layout("id:target-dir-clear")!;
+    const toggle = app.layout("id:target-dir-toggle")!;
+    const del = app.layout("id:password-delete")!;
+    const trigger = app.layout("id:password-trigger")!;
+
+    expect(Math.abs(clear.x - del.x)).toBeLessThan(1);
+    expect(Math.abs(toggle.x - trigger.x)).toBeLessThan(2);
+});
+
+test("两组图标按钮纵向对齐且都在输入框内", async () => {
     const app = await setup();
     const trigger = app.layout("id:password-trigger")!;
     const del = app.layout("id:password-delete")!;
     const clear = app.layout("id:target-dir-clear")!;
     const toggle = app.layout("id:target-dir-toggle")!;
+    const dirInput = app.layout("id:target-dir-input")!;
+    const passwordField = app.layout("id:password-field")!;
 
-    const passwordGap = trigger.x - (del.x + del.width);
-    const dirGap = toggle.x - (clear.x + clear.width);
-    expect(Math.abs(passwordGap - dirGap)).toBeLessThan(1);
     expect(Math.abs(trigger.y - del.y)).toBeLessThan(1);
+    expect(Math.abs(clear.y - toggle.y)).toBeLessThan(1);
+    expect(del.x).toBeGreaterThan(passwordField.x);
+    expect(clear.x).toBeGreaterThan(dirInput.x);
 });

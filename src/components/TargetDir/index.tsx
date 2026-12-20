@@ -57,7 +57,8 @@ export function TargetDir() {
                     testID="target-dir-actions"
                     style={{
                         position: "absolute",
-                        right: 4,
+                        // 与密码框删除按钮对齐：两排图标组间距一致，统一用偶数。
+                        right: 2,
                         top: 0,
                         bottom: 0,
                         flexDirection: "row",

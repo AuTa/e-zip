@@ -9,3 +9,4 @@
 - [nsh-base.md](nsh-base.md) — nsh 平台行为的坑：热更新与重启、`nsh.json`、标题栏与系统控件、透明毛玻璃、组件尺寸与测试。
 - [testing.md](testing.md) — 纯函数单测、布局回归和 fixture 注入的分工。
 - [known-limits.md](known-limits.md) — 已实现但未启用的逻辑、代码 TODO 和设计边界。
+- [improvement-plan.md](improvement-plan.md) — 功能现状盘点与优化优先级（P0 正确性与可控性 / P1 体验 / P2 扩张定位）。讨论优化或新功能时先读。

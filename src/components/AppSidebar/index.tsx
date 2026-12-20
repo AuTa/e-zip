@@ -62,7 +62,8 @@ export function AppSidebar() {
             }}
             windows={{ backdrop: { material: "blur" } }}
             style={{
-                width: collapsed() ? 56 : 256,
+                // 折叠宽 72 容得下 macOS 三个交通灯，避免右边界线切过系统控件。
+                width: collapsed() ? 72 : 256,
                 backgroundColor: translucent(colors.card, 0),
                 borderRightWidth: 1,
                 borderRightColor: colors.line,
@@ -71,6 +72,8 @@ export function AppSidebar() {
                 paddingHorizontal: collapsed() ? 16 : 12,
                 paddingBottom: collapsed() ? 8 : 12,
                 gap: 12,
+                // 折叠后只有图标，在边栏宽度方向居中；展开态文字靠左。
+                alignItems: collapsed() ? "center" : "stretch",
             }}
         >
             <View

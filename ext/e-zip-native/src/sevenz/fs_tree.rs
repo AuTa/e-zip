@@ -7,7 +7,7 @@ use std::{
 use ego_tree::{NodeId, Tree};
 use regex::Regex;
 use serde::Serialize;
-use time::OffsetDateTime;
+use jiff::ZonedDateTime;
 
 use crate::{
     ArchiveContentsDto, FileTreeNodeDto, FsNodeDto, MultiVolumeDto, sevenz::archives_have_root_dir,
@@ -18,7 +18,7 @@ use super::{multi_volume::ArchiveMultiVolume, OptionalCodepage, OutputFile};
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct Fs {
     name: String,
-    modified: Option<OffsetDateTime>,
+    modified: Option<ZonedDateTime>,
     parent: Option<String>,
 }
 
@@ -64,12 +64,12 @@ impl FsNode {
             Self::Dir(fs) => FsNodeDto::Dir {
                 name: fs.name.clone(),
                 parent: fs.parent.clone(),
-                modified: fs.modified.as_ref().map(|d| format!("{d:?}")),
+                modified: fs.modified.as_ref().map(|d| d.to_string()),
             },
             Self::File(fs) => FsNodeDto::File {
                 name: fs.name.clone(),
                 parent: fs.parent.clone(),
-                modified: fs.modified.as_ref().map(|d| format!("{d:?}")),
+                modified: fs.modified.as_ref().map(|d| d.to_string()),
             },
         }
     }
@@ -114,7 +114,7 @@ impl FsTree {
             let fs = Fs {
                 name: part.to_string(),
                 parent: Some(parent.to_string()),
-                modified: file.modified,
+                modified: file.modified.clone(),
             };
             parent = part;
             let new_node = if sub_paths.peek().is_none() && !file.is_dir {

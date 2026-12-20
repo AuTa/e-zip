@@ -59,7 +59,7 @@ export function Password() {
                     placeholder="Password..."
                     onValueChange={(values) => passwordInput.set(values[values.length - 1] ?? "")}
                 >
-                    <ComboboxTrigger testID="password-trigger" />
+                    <ComboboxTrigger testID="password-trigger" style={{ marginRight: -4 }} />
                     <ComboboxContent
                         accessibilityLabel="Password"
                         inputTestID="password-input"
@@ -87,7 +87,7 @@ export function Password() {
                     style={{
                         position: "absolute",
                         // 距 Combobox 展开箭头 2px，与解压路径两个图标按钮的间距一致。
-                        right: 31,
+                        right: 28,
                         top: 0,
                         bottom: 0,
                         flexDirection: "row",

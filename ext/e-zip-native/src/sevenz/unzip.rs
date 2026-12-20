@@ -276,7 +276,7 @@ async fn water_actual_dir(target_dir: TempTargetDir, files_modified: FilesModifi
             .collect::<String>();
         let archive_modified = files_modified.get(&reletive_path);
         if let Some(Some(archive_modified)) = archive_modified {
-            let archive_modified = archive_modified.unix_timestamp_nanos();
+            let archive_modified = archive_modified.timestamp().as_nanosecond();
             let system_time =
                 UNIX_EPOCH + Duration::from_nanos((archive_modified as u128).try_into().unwrap());
             let filetimes = FileTimes::new();

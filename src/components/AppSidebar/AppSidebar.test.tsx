@@ -39,13 +39,24 @@ test("触发按钮折叠为 icon 模式", async () => {
 
     expect(app.texts()).not.toContain("e-zip");
     expect(app.texts()).not.toContain("设置");
-    expect(app.layout("id:app-sidebar")?.width).toBe(56);
+    expect(app.layout("id:app-sidebar")?.width).toBe(72);
+});
+
+test("折叠后图标在边栏宽度方向居中", async () => {
+    const app = await setup(900);
+    await app.press("id:sidebar-trigger");
+
+    const sidebar = app.layout("id:app-sidebar")!;
+    const logo = app.layout("id:sidebar-logo")!;
+    const sidebarCenter = sidebar.x + sidebar.width / 2;
+    const logoCenter = logo.x + logo.width / 2;
+    expect(Math.abs(logoCenter - sidebarCenter)).toBeLessThan(2);
 });
 
 test("小窗口自动折叠", async () => {
     const app = await setup(700);
     expect(app.texts()).not.toContain("e-zip");
-    expect(app.layout("id:app-sidebar")?.width).toBe(56);
+    expect(app.layout("id:app-sidebar")?.width).toBe(72);
 });
 
 test("边栏背景色带 alpha 而不是完全不透明", () => {
