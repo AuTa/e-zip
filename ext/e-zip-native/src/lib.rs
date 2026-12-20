@@ -139,6 +139,7 @@ pub enum UnzipStatusDto {
     Running,
     Testing,
     Failed { message: String },
+    Cancelled,
     Ok { path: String },
     Completed,
 }
@@ -291,6 +292,7 @@ impl EZip {
         #[args(event)] on_event: Callback<UnzipEventDto>,
     ) -> Result<(), String> {
         ensure_7z_command()?;
+        sevenz::reset_unzip_cancel();
         let app_config = CONFIG.lock().unwrap().clone();
         let target_dir = PathBuf::from(target_dir);
         let archives = archives.into_iter().map(archive_from_dto).collect::<Vec<_>>();
@@ -298,6 +300,9 @@ impl EZip {
 
         std::thread::spawn(move || {
             for archive in archives {
+                if sevenz::unzip_cancelled() {
+                    break;
+                }
                 sevenz::unzip::unzip(
                     archive,
                     &target_dir,
@@ -317,6 +322,7 @@ impl EZip {
                         sevenz::unzip::UnzipedArchiveStatus::Failed(message) => {
                             UnzipStatusDto::Failed { message }
                         }
+                        sevenz::unzip::UnzipedArchiveStatus::Cancelled => UnzipStatusDto::Cancelled,
                         sevenz::unzip::UnzipedArchiveStatus::Ok(path) => UnzipStatusDto::Ok {
                             path: path.to_string_lossy().into_owned(),
                         },
@@ -336,6 +342,11 @@ impl EZip {
             }
         }
         Ok(())
+    }
+
+    /// 请求取消当前正在进行的整批解压。
+    pub fn cancel_unzip() {
+        sevenz::request_unzip_cancel();
     }
 
     /// 原 `commands.deleteArchives` + `deleteEvent`。

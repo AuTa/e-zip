@@ -6,6 +6,7 @@ import { mount, View } from "nsh";
 import { Button } from "shadcn-nsh/button";
 
 import { applyArchiveContents, ArchiveContents, clock, handleUnzipedFile } from "./index";
+import { removeArchive } from "../../store";
 
 const TEST_ERROR = "7z t 校验失败：Wrong password?";
 
@@ -81,6 +82,17 @@ mount(() => (
             }
         >
             {"触发校验失败"}
+        </Button>
+        <Button
+            size="sm"
+            onPress={() =>
+                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "cancelled" } })
+            }
+        >
+            {"触发取消"}
+        </Button>
+        <Button size="sm" onPress={() => removeArchive(ARCHIVE)}>
+            {"清空列表"}
         </Button>
         <ArchiveContents />
     </View>

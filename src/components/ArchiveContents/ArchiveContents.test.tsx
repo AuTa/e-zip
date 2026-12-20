@@ -13,6 +13,25 @@ async function setup() {
     });
 }
 
+test("Unzip 按钮在标题行右侧、紧贴拖放列表上方", async () => {
+    const app = await setup();
+    expect(app.texts()).toContain("Unzip");
+    const unzip = app.layout("id:unzip-archives")!;
+    const list = app.layout("id:archive-list")!;
+    const header = app.layout("id:archive-header")!;
+
+    expect(unzip.y).toBeLessThan(list.y);
+    expect(header.y).toBeLessThan(list.y);
+    expect(unzip.x).toBeGreaterThan(app.layout("id:archive-contents-root")!.x);
+});
+
+test("空列表显示拖动到此提示，有内容后隐藏", async () => {
+    const app = await setup();
+    expect(app.texts()).not.toContain("拖动压缩包到此处");
+    await app.press("text:清空列表");
+    expect(app.texts()).toContain("拖动压缩包到此处");
+});
+
 test("刷新和移除按钮靠标题行右侧排列", async () => {
     const app = await setup();
     const trigger = app.layout("id:archive-trigger-0")!;
@@ -45,39 +64,12 @@ test("状态变化后文件节点仍可见且不会重复", async () => {
     expect(app.count("text:📄 inner.txt")).toBe(1);
 });
 
-test("状态槽位按展开中、校验中、解压中依次切换", async () => {
-    const app = await setup();
-    await app.press("text:触发运行中");
-    expect(app.texts().some((text) => text.startsWith("展开中 ⏳ "))).toBe(true);
-    await app.press("text:触发校验中");
-    expect(app.texts().some((text) => text.startsWith("校验中 ⏳ "))).toBe(true);
-    await app.press("text:触发首个文件落盘");
-    expect(app.texts().some((text) => text.startsWith("解压中 ⏳ "))).toBe(true);
-});
-
-test("首个文件落盘后状态槽位切到解压中，文件名留在 panel", async () => {
-    const app = await setup();
-    await app.press("text:触发运行中");
-    await app.press("text:触发校验中");
-    expect(app.texts().some((text) => text.startsWith("校验中 ⏳ "))).toBe(true);
-    await app.press("text:触发首个文件落盘");
-    expect(app.texts().some((text) => text.startsWith("解压中 ⏳ "))).toBe(true);
-    expect(app.texts()).toContain("Unzipping: inner.txt");
-});
-
-test("计时推进后数字跳动", async () => {
-    const app = await setup();
-    await app.press("text:触发运行中");
-    await app.press("text:触发校验中");
-    const before = app.texts().find((text) => text.startsWith("校验中 ⏳ "));
-    await app.press("text:推进计时5秒");
-    const after = app.texts().find((text) => text.startsWith("校验中 ⏳ "));
-    expect(after).not.toBe(before);
-});
-
-test("校验失败显示失败标记和错误内容", async () => {
+test("右栏不再重复显示解压状态和错误，这些已移到中栏当前解压", async () => {
     const app = await setup();
     await app.press("text:触发校验失败");
-    expect(app.texts()).toContain("解压失败");
-    expect(app.texts()).toContain("7z t 校验失败：Wrong password?");
+    await app.press("text:触发首个文件落盘");
+    expect(app.texts().some((text) => text.startsWith("校验中 ⏳ "))).toBe(false);
+    expect(app.texts().some((text) => text.startsWith("解压中 ⏳ "))).toBe(false);
+    expect(app.texts()).not.toContain("Unzipping: inner.txt");
+    expect(app.texts()).not.toContain("7z t 校验失败：Wrong password?");
 });

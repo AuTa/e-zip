@@ -42,6 +42,7 @@ mount(() => (
         <Text testID="removed-paths">{removedPaths().join(",")}</Text>
         <UnzipControl
             files={files}
+            running={false}
             unzipedPaths={[]}
             recentlyUnzipedPath=""
             onUnzipedArchive={() => undefined}

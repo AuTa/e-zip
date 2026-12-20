@@ -45,6 +45,14 @@ test("宽窗口按 2fr / auto / 3fr 三列排列", async () => {
     expect(archive.width).toBeGreaterThan(settings.width);
 });
 
+test("概览卡片顶部与压缩内容列表框顶部齐平", async () => {
+    const app = await setup(1280);
+    const cardRow = app.layout("id:unzip-overview")!;
+    const list = app.layout("id:archive-list")!;
+
+    expect(Math.abs(cardRow.y - list.y)).toBeLessThan(2);
+});
+
 test("压缩内容区域填满分配到的空间", async () => {
     const app = await setup(1280);
     const archive = app.layout("id:app-archive")!;

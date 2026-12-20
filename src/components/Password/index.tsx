@@ -7,8 +7,8 @@
  * 用 multiple 模式：input 始终显示 query 文本，聚焦时不会全选，聚焦已保存密码可继续追加
  * 修改（单选模式有 value 时聚焦会全选，输入会替换整段，无法追加）。value 只放当前输入的
  * 单个值作选中标记，query 承载实际文本；选中历史项时把值写回 query。
- * items = 历史密码（已写入 config）+ 当前自由输入（未 Add 时临时追加），临时项用 renderItem
- * 加「未保存」标记，便于和历史区分。filterable={false} 让下拉始终显示全部历史密码。
+ * items = 当前自由输入的临时项（未 Add 时）+ 历史密码（已写入 config），临时项用 renderItem
+ * 加「未保存」标记，便于和历史区分，未保存项放第一行。filterable={false} 让下拉始终显示全部历史密码。
  * 布局恢复为标签独占一行，输入框占满并留出右侧空间，删除按钮叠在输入框右端，Add 居右。
  * 字段与 Add 按钮用默认 md 尺寸，跟解压路径的输入框和操作按钮同高；框内按钮用图标 + tooltip。
  */
@@ -67,10 +67,10 @@ export function Password() {
                         inputStyle={{ paddingRight: 44 }}
                         filterable={false}
                         items={[
-                            ...passwords().map((item) => ({ value: item, title: item })),
                             ...(passwordInput() && !passwords().includes(passwordInput())
                                 ? [{ value: passwordInput(), title: passwordInput() }]
                                 : []),
+                            ...passwords().map((item) => ({ value: item, title: item })),
                         ]}
                         renderItem={(item) => (
                             <ComboboxOption

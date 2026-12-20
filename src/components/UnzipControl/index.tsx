@@ -1,6 +1,7 @@
 /**
- * 原：横向排列 Unzip / RemoveAll / Delete 三个控制，顶部对齐、从左侧开始、8pt 间距。
- * 现：files 用访问器传入，保证新拖入的压缩包立即出现在按钮所用数据中。
+ * 横向排列 Unzip / RemoveAll / Delete 三个控制，顶部对齐、从左侧开始、8pt 间距。
+ * files 用访问器传入，保证新拖入的压缩包立即出现在按钮所用数据中。
+ * 整体放在右栏"压缩内容"标题行，紧邻拖放区。
  */
 import { View } from "nsh";
 import type { UnzipEventDto } from "e-zip-native";
@@ -12,6 +13,7 @@ import { UnzipButton } from "../UnzipButton";
 
 export function UnzipControl(props: {
     files: () => FileStore[];
+    running: boolean;
     unzipedPaths: (string | string[])[];
     recentlyUnzipedPath: string | string[];
     onUnzipedArchive: (event: UnzipEventDto) => void;
@@ -29,6 +31,7 @@ export function UnzipControl(props: {
         >
             <UnzipButton
                 archives={props.files().map(toArchiveDto)}
+                running={props.running}
                 onUnzipedArchive={props.onUnzipedArchive}
             />
             <RemoveAllArchiveButton

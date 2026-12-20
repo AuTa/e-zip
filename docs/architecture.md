@@ -24,7 +24,8 @@ e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有�
 - `ext/e-zip-native/src/sevenz/`：7z 命令行封装、文件树、分卷规则、错误类型和回收站删除。
 - `ext/e-zip-native/src/config.rs`：`config.toml` 的数据模型与 `AppConfigDto` 转换。
 - `src/model.ts`、`src/utils.ts`：UI 侧类型与纯函数。DTO 在这里包装成 `FileTree` / `FileStore`。
-- `src/components/`：组件、模块级 signal 和用户交互。
+- `src/store.ts`：解压工作流状态层。`files`、`expanded`、`unzipedPaths`、`recentlyUnzipedPath`、`clock` 和解压事件处理集中在这里，中栏与右栏共享同一份状态，独立于视图组件。
+- `src/components/`：组件和用户交互。配置类 signal（`appConfig`、`passwordInput`）仍在组件模块；解压状态从 `store.ts` 导入。
 
 `Badge`、`Format`、`Counter` 是模板留下的示例导出，与解压业务无关；真正被应用调用的是 `EZip`。
 

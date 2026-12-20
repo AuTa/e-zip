@@ -3,7 +3,10 @@ use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
     process::{Command, Output},
-    sync::{LazyLock, Mutex, MutexGuard, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        LazyLock, Mutex, MutexGuard, OnceLock,
+    },
 };
 
 use codepage::{
@@ -27,6 +30,21 @@ pub mod error;
 pub mod fs_tree;
 pub mod multi_volume;
 pub mod unzip;
+
+/// 解压取消标志。开始一批解压时清零，cancel_unzip 置位；解压线程在阻塞点轮询它。
+static UNZIP_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub fn reset_unzip_cancel() {
+    UNZIP_CANCELLED.store(false, Ordering::SeqCst);
+}
+
+pub fn request_unzip_cancel() {
+    UNZIP_CANCELLED.store(true, Ordering::SeqCst);
+}
+
+pub fn unzip_cancelled() -> bool {
+    UNZIP_CANCELLED.load(Ordering::SeqCst)
+}
 
 static SEVENZ_COMMAND: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| {
     let command = if cfg!(windows) {

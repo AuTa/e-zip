@@ -13,7 +13,10 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use walkdir::WalkDir;
 
-use super::{Archive, FilesModified, PasswordCommand, archives_have_root_dir, sevenz_command};
+use super::{
+    Archive, FilesModified, PasswordCommand, archives_have_root_dir, sevenz_command,
+    unzip_cancelled,
+};
 use crate::config;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -22,6 +25,7 @@ pub enum UnzipedArchiveStatus {
     Running,
     Testing,
     Failed(String),
+    Cancelled,
     Completed,
 }
 
@@ -67,15 +71,20 @@ pub fn unzip(
     };
     let mut last_error = String::new();
     let mut ok = sevenz_extract(&archive, target_dir, password, sender, &mut last_error);
-    if !ok {
+    if !ok && !unzip_cancelled() {
         for password in app_config.passwords() {
+            if unzip_cancelled() {
+                break;
+            }
             if sevenz_extract(&archive, target_dir, password.into(), sender, &mut last_error) {
                 ok = true;
                 break;
             }
         }
     }
-    if !ok {
+    if unzip_cancelled() {
+        let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Cancelled));
+    } else if !ok {
         let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Failed(last_error)));
     }
 }
@@ -113,11 +122,27 @@ fn sevenz_test(archive: &Archive, password: Option<String>) -> Result<ArchiveCou
         command.set_password(&password);
     }
     command.arg(&archive.path);
-    // 在后台线程运行（由 unzip_archives 的 std::thread::spawn 承载），UI 不阻塞。
-    // 启动或读取失败要以 Err 上报，避免 unwrap panic 让 UI 永远停在 Testing。
-    let output = command
-        .output()
+    // 用 spawn + 轮询代替 output()，让取消信号能在校验期间打断 7z t。
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("无法运行 7z t：{e}"))?;
+    loop {
+        if unzip_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("7z t 校验已取消".to_string());
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(format!("7z t 校验出错：{e}")),
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("读取 7z t 输出失败：{e}"))?;
     if !matches!(output.status.code(), Some(0)) {
         return Err(test_error(&output));
     }
@@ -183,6 +208,12 @@ fn sevenz_extract(
     let mut watcher_floder_paths = HashSet::new();
     let mut watcher_file_paths = HashSet::new();
     loop {
+        if unzip_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            temp_dir.delete();
+            return false;
+        }
         match child.try_wait() {
             Ok(Some(status)) if !status.success() => {
                 break;

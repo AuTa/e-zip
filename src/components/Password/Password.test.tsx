@@ -46,6 +46,14 @@ test("在已保存密码后继续输入是追加而不是替换", async () => {
     expect(app.value(INPUT)).toBe("历史密码AXX");
 });
 
+test("未保存的输入项排在历史密码之前", async () => {
+    const app = await setup();
+    await app.type(INPUT, "pendingSecret");
+    const pending = app.layout("role:option[pendingSecret]")!;
+    const firstHistory = app.layout("role:option[历史密码A]")!;
+    expect(pending.y).toBeLessThan(firstHistory.y);
+});
+
 test("下拉显示全部历史密码，不被输入文本过滤", async () => {
     const app = await setup();
     // 输入会打开列表；filterable=false 时输入文本不过滤历史。

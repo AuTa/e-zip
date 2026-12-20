@@ -67,6 +67,16 @@ TSX 侧没有 `isDebug` / `isDev` API（只有 `debug(...)` 输出到控制台�
 - **绝对定位的按钮要垂直居中**：容器用 `top: 0; bottom: 0` 加 `alignItems: "center"`，别用固定 `top` 值——字段变高后按钮会偏上。
 - **布局跳动**：按钮比文字高时，按钮出现会撑高整行让文字上浮。给版本行固定 `height: controlHeight.sm` 并 `alignItems: "center"`。
 
+## Combobox 高亮与宽度（shadcn-nsh 0.22.0）
+
+组合框高亮是反复返工的坑，根源是 base 把高亮写死，外部基本改不动：
+
+- **`filterable={false}` 时高亮锁死在第一项**：base 在 query 变化时把高亮（`focus:`）放到第一项（`collection.ts` 的 `current()`：highlight → selected → first），没有 prop 能关掉或改落点。想让高亮跟随匹配项，别指望调 `value` 或 highlight 相关 prop——高亮和 `value`（✓）走的是两套状态，改 `value` 只动 ✓。
+- **改高亮外观的 CSS 前缀**：高亮色是 `option.highlightClass` 加的 `focus:bg-...`，选中态是 `selected:bg-...`（打在行宿主自身）。要用后置 `itemClass` 覆盖，前缀必须是 `focus:` / `selected:`；`bg-*` 会被高亮态盖掉，`group-selected:` 对行宿主不生效（它用于行内子孙，如 ✓ 图标）。
+- **鼠标 hover 与 base 伪高亮共用 `focus:`**：两者无法用 class 区分，抹掉伪高亮会连真实 hover 高亮一起抹掉。试过 `popupClass="group"` + `group-hover:focus:*` / `group-hover:selected:*` 按鼠标是否在 popup 上切两套高亮，但重开时鼠标常停在 popup 内、`group-hover` 立即生效而 focus 还没落到行上，会出现瞬间无高亮；让 `selected:` 常驻则 hover 时两行同时高亮。两条路都不干净，**不要在这上面继续投入**。
+- **可行做法**：接受 base 高亮第一项，反过来让第一项跟着输入变——`itemsForQuery` 在输入纯数字无匹配时把第一项换成该数字（高亮和 ✓ 都落在它上面），命中预设或输入"自动"时恢复"自动"。代码见 `src/components/CodepageButton/index.tsx`。密码列表同理：手动输入的未保存项放到 items 第一行（`src/components/Password/index.tsx`），高亮与 ✓ 就落在它上面。
+- **宽度与字号**：Combobox field 的 look 写死 `width: 260 / minWidth: 160`，会撑破窄卡片，要用 `ComboboxContent style={{ width: "100%", minWidth: 0 }}` 覆盖；下拉浮层另用 `minWidth` prop 控制。输入框字号用 `inputStyle={{ fontSize: 12 }}`，`inputClass` 无效。下拉项字号在默认 `ComboboxOption` 里写死为 body 字号，要改只能自己 `renderItem`，且行宿主的高亮 class 加在渲染项外层，自定义行要留出勾选标记位置（绝对定位，别占 flex 宽度）。
+
 ## 测试
 
 nsh 的布局回归用 `open(...)` 加载组件、`app.layout("id:...")` 取坐标、`app.texts()` 检查文本。按钮改成图标后文字会消失，状态断言要改由夹具里的文本或 `testID` 承担。平台属性（如 `macos={{ backdrop }}`）在 macOS 之外的测试目标不生效，但布局断言仍可验证尺寸与归属。

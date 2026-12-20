@@ -25,7 +25,7 @@ export type FileStore = Omit<ArchiveContentsDto, "contents"> & {
     contents: FileTree;
     count: FileCounter;
     unzippingFile: string;
-    unzipStatus: null | "Running" | "Testing" | "Failed" | "Completed";
+    unzipStatus: null | "Running" | "Testing" | "Failed" | "Cancelled" | "Completed";
     unzipError: string;
     /** 解压开始/结束时间（毫秒），用于在状态旁显示持续跳动的计时，证明界面未冻结。 */
     unzipStartedAt: number;
@@ -37,7 +37,7 @@ export type ArchiveNodeDto = FileTreeNodeDto;
 export type { FsNodeDto, MultiVolumeDto };
 
 export const CODEPAGE_ITEMS = [
-    { value: "", title: "自动检测" },
+    { value: "", title: "自动" },
     { value: "932", title: "Shift-JIS" },
     { value: "936", title: "GB2312" },
     { value: "950", title: "Big5" },
