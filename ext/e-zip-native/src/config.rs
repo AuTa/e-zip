@@ -5,14 +5,44 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AppConfigDto, TargetDto};
+use crate::{AppConfigDto, TargetDto, WindowDto};
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub const DEFAULT_COLOR_SCHEME: &str = "system";
+pub const DEFAULT_THEME: &str = "system";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     target: Target,
     auto_delete: bool,
     passwords: Vec<String>,
+    #[serde(default = "default_color_scheme")]
+    color_scheme: String,
+    #[serde(default = "default_theme")]
+    theme: String,
+    #[serde(default)]
+    window: WindowConfig,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            target: Target::default(),
+            auto_delete: false,
+            passwords: Vec::new(),
+            color_scheme: DEFAULT_COLOR_SCHEME.to_string(),
+            theme: DEFAULT_THEME.to_string(),
+            window: WindowConfig::default(),
+        }
+    }
+}
+
+fn default_color_scheme() -> String {
+    DEFAULT_COLOR_SCHEME.to_string()
+}
+
+fn default_theme() -> String {
+    DEFAULT_THEME.to_string()
 }
 
 impl AppConfig {
@@ -43,6 +73,18 @@ impl AppConfig {
     pub fn auto_delete(&self) -> bool {
         self.auto_delete
     }
+
+    pub fn color_scheme(&self) -> &str {
+        &self.color_scheme
+    }
+
+    pub fn theme(&self) -> &str {
+        &self.theme
+    }
+
+    pub fn window(&self) -> WindowConfig {
+        self.window.clone()
+    }
 }
 
 impl From<AppConfig> for AppConfigDto {
@@ -51,6 +93,9 @@ impl From<AppConfig> for AppConfigDto {
             target: value.target.into(),
             auto_delete: value.auto_delete,
             passwords: value.passwords,
+            color_scheme: value.color_scheme,
+            theme: value.theme,
+            window: value.window.into(),
         }
     }
 }
@@ -61,6 +106,9 @@ impl From<AppConfigDto> for AppConfig {
             target: value.target.into(),
             auto_delete: value.auto_delete,
             passwords: value.passwords,
+            color_scheme: value.color_scheme,
+            theme: value.theme,
+            window: value.window.into(),
         }
     }
 }
@@ -86,6 +134,31 @@ impl From<TargetDto> for Target {
         Target {
             dir: PathBuf::from(value.dir),
             can_input: value.can_input,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowConfig {
+    width: u32,
+    height: u32,
+}
+
+impl From<WindowConfig> for WindowDto {
+    fn from(value: WindowConfig) -> Self {
+        WindowDto {
+            width: value.width,
+            height: value.height,
+        }
+    }
+}
+
+impl From<WindowDto> for WindowConfig {
+    fn from(value: WindowDto) -> Self {
+        WindowConfig {
+            width: value.width,
+            height: value.height,
         }
     }
 }

@@ -4,6 +4,10 @@
   "entry": "App.tsx",
   "version": "1.0.0",
   "build": 1,
+  "window": {
+    "transparent": true,
+    "titleBar": { "style": "hidden", "height": 40 }
+  },
   "locales": [
   	"en-US",
   	"zh-CN",

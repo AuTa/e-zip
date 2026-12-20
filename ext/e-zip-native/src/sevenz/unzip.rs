@@ -20,6 +20,8 @@ use crate::config;
 pub enum UnzipedArchiveStatus {
     Ok(PathBuf),
     Running,
+    Testing,
+    Failed(String),
     Completed,
 }
 
@@ -63,13 +65,18 @@ pub fn unzip(
         None => global_password.to_owned(),
         _ => archive.password.clone(),
     };
-    if !sevenz_extract(&archive, target_dir, password, sender) {
-        // TODO: password error
+    let mut last_error = String::new();
+    let mut ok = sevenz_extract(&archive, target_dir, password, sender, &mut last_error);
+    if !ok {
         for password in app_config.passwords() {
-            if !sevenz_extract(&archive, target_dir, password.into(), sender) {
-                continue;
+            if sevenz_extract(&archive, target_dir, password.into(), sender, &mut last_error) {
+                ok = true;
+                break;
             }
         }
+    }
+    if !ok {
+        let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Failed(last_error)));
     }
 }
 
@@ -84,32 +91,50 @@ struct ArchiveCount {
 const FOLDERS_LINE: &str = "Folders: ";
 const FILES_LINE: &str = "Files: ";
 
-fn sevenz_test(archive: &Archive, password: Option<String>) -> Option<ArchiveCount> {
+fn test_error(output: &std::process::Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = [stderr.trim(), stdout.trim()]
+        .into_iter()
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let detail = text.lines().last().unwrap_or("").trim();
+    if detail.is_empty() {
+        format!("7z t 校验失败（退出码 {:?}）", output.status.code())
+    } else {
+        format!("7z t 校验失败：{detail}")
+    }
+}
+
+fn sevenz_test(archive: &Archive, password: Option<String>) -> Result<ArchiveCount, String> {
     let mut command = sevenz_command().unwrap();
     command.args(TEST_COMMAND_ARGS);
     if let Some(password) = password.filter(|p| !p.is_empty()) {
         command.set_password(&password);
     }
     command.arg(&archive.path);
-    let output = command.output().unwrap();
-    // TODO: https://docs.rs/duct/0.13.4/duct/
-    if matches!(output.status.code(), Some(0)) {
-        let mut archive_count = ArchiveCount { folder: 0, file: 0 };
-        let output = String::from_utf8_lossy(&output.stdout);
-        output.lines().for_each(|line| {
-            if line.starts_with(FOLDERS_LINE) {
-                archive_count.folder = line.replace(FOLDERS_LINE, "").parse().unwrap();
-            } else if line.starts_with(FILES_LINE) {
-                archive_count.file = line.replace(FILES_LINE, "").parse().unwrap();
-            }
-        });
-        // 只有一个文件时, 7z test 不输出 Folders 和 Files.
-        if archive_count.folder == 0 && archive_count.file == 0 {
-            archive_count.file = 1;
-        }
-        return Some(archive_count);
+    // 在后台线程运行（由 unzip_archives 的 std::thread::spawn 承载），UI 不阻塞。
+    // 启动或读取失败要以 Err 上报，避免 unwrap panic 让 UI 永远停在 Testing。
+    let output = command
+        .output()
+        .map_err(|e| format!("无法运行 7z t：{e}"))?;
+    if !matches!(output.status.code(), Some(0)) {
+        return Err(test_error(&output));
     }
-    None
+    let mut archive_count = ArchiveCount { folder: 0, file: 0 };
+    let output = String::from_utf8_lossy(&output.stdout);
+    output.lines().for_each(|line| {
+        if line.starts_with(FOLDERS_LINE) {
+            archive_count.folder = line.replace(FOLDERS_LINE, "").parse().unwrap();
+        } else if line.starts_with(FILES_LINE) {
+            archive_count.file = line.replace(FILES_LINE, "").parse().unwrap();
+        }
+    });
+    // 只有一个文件时, 7z test 不输出 Folders 和 Files.
+    if archive_count.folder == 0 && archive_count.file == 0 {
+        archive_count.file = 1;
+    }
+    Ok(archive_count)
 }
 
 fn sevenz_extract(
@@ -117,9 +142,15 @@ fn sevenz_extract(
     target_dir: &PathBuf,
     password: Option<String>,
     sender: &mpsc::Sender<(PathBuf, UnzipedArchiveStatus)>,
+    last_error: &mut String,
 ) -> bool {
-    let Some(archive_count) = sevenz_test(archive, password.to_owned()) else {
-        return false;
+    let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Testing));
+    let archive_count = match sevenz_test(archive, password.to_owned()) {
+        Ok(count) => count,
+        Err(err) => {
+            *last_error = err;
+            return false;
+        }
     };
     let mut command = sevenz_command().unwrap();
     command.args(EXTRACT_COMMAND_ARGS);
@@ -226,7 +257,7 @@ fn sevenz_extract(
         // }
         true
     } else {
-        println!("{:?} {}", output, output.status.code().unwrap());
+        *last_error = test_error(&output);
         temp_dir.delete();
         false
     }

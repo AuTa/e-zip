@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -12,10 +11,8 @@ use codepage::{
     OptionalCodepage,
 };
 use lru::LruCache;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumIter, IntoEnumIterator, VariantNames};
-use reqwest;
 use time::{format_description::well_known::Iso8601, OffsetDateTime, PrimitiveDateTime};
 use time_tz::{system::get_timezone, PrimitiveDateTimeExt};
 
@@ -26,6 +23,7 @@ use multi_volume::{archive_multi_volume, get_first_volume};
 
 pub mod codepage;
 pub mod delete;
+pub mod download;
 pub mod error;
 pub mod fs_tree;
 pub mod multi_volume;
@@ -55,7 +53,7 @@ static SEVENZ_COMMAND: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| {
 ///
 /// The 7z command will be looked for in the following directories:
 ///
-/// - Windows: `config_dir/7z-extra/7za.exe`
+/// - Windows: `config_dir/7z-windows/7z.exe`（完整版，支持 RAR）
 /// - macOS: `config_dir/7z-macos/7zz`
 /// - Linux: `config_dir/7z-linux/7zz`
 ///
@@ -67,7 +65,7 @@ pub(crate) fn sevenz_command_local(config_dir: &Path) -> Option<String> {
     let mut command = SEVENZ_COMMAND.lock().unwrap();
     if (*command).is_none() {
         let path = if cfg!(windows) {
-            config_dir.join("7z-extra").join("7za.exe")
+            config_dir.join("7z-windows").join("7z.exe")
         } else if cfg!(target_os = "macos") {
             config_dir.join("7z-macos").join("7zz")
         } else if cfg!(target_os = "linux") {
@@ -114,130 +112,132 @@ type FilesModified = HashMap<String, Option<OffsetDateTime>>;
 static FILES_MODIFIED: LazyLock<Mutex<LruCache<PathBuf, FilesModified>>> =
     LazyLock::new(|| Mutex::new(LruCache::new(NonZeroUsize::new(1_000).unwrap())));
 
-// 验证 7zip 命令行工具是否安装.
-pub fn check_7z_version(config_dir: &Path) -> Result<String, SevenzError> {
-    let binding = SEVENZ_COMMAND.lock().unwrap().clone();
-    let sevenz_command = match binding {
-        Some(sevenz_command) => sevenz_command,
-        None => match sevenz_command_local(config_dir) {
-            Some(sevenz_command) => sevenz_command,
-            None => return Err(SevenzError::NotFound7z),
-        },
-    };
+/// 从 7-Zip 帮助输出里提取版本号。版本行可能含 "(z)" 等标记，
+/// 如 "7-Zip (z) 24.08 (x64) : ..." 或 "7-Zip 24.09 : ..."，取第一个数字.数字 token。
+/// 纯函数，便于覆盖各种帮助文本格式。
+fn parse_installed_version(output: &str) -> Option<String> {
+    let line = output.lines().find(|line| line.starts_with("7-Zip"))?;
+    line.split_whitespace()
+        .find(|token| {
+            let mut segments = token.split('.');
+            let first = segments.next().unwrap_or("");
+            let second = segments.next();
+            !first.is_empty()
+                && first.chars().all(|c| c.is_ascii_digit())
+                && second.is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                && segments.next().is_none()
+        })
+        .map(str::to_owned)
+}
 
-    match Command::new(sevenz_command).arg("-h").output() {
-        Ok(output) => {
-            if output.status.success() {
-                let output_str = String::from_utf8_lossy(&output.stdout);
-                // 解析版本信息，7-Zip 的帮助信息中包含版本字符串
-                if let Some(version_line) =
-                    output_str.lines().find(|line| line.starts_with("7-Zip"))
-                {
-                    Ok(format!("7-Zip 已安装: {}", version_line))
-                } else {
-                    Err(SevenzError::CommandError(
-                        "7-Zip 已安装，但版本信息解析失败。".to_string(),
-                    ))
+/// 按数字段比较版本：installed 严格小于 latest 时返回 true。
+/// 纯函数，便于覆盖位数不等、前导零等边界。
+fn version_is_older(installed: &str, latest: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.split('.').filter_map(|p| p.parse::<u64>().ok()).collect()
+    };
+    let a = parse(installed);
+    let b = parse(latest);
+    for i in 0..a.len().max(b.len()) {
+        let av = a.get(i).copied().unwrap_or(0);
+        let bv = b.get(i).copied().unwrap_or(0);
+        if av != bv {
+            return av < bv;
+        }
+    }
+    false
+}
+
+/// GitHub 最新版获取失败时展示给用户的提示；此时不能下载。
+const LATEST_UNAVAILABLE: &str = "无法连接 GitHub，无法检查更新";
+
+/// 只有成功拿到最新版时才允许更新/下载；debug 构建下也遵守这条约束。
+fn update_is_available(installed: &str, latest: &str, latest_error: Option<&str>) -> bool {
+    latest_error.is_none()
+        && (cfg!(debug_assertions) || installed.is_empty() || version_is_older(installed, latest))
+}
+
+/// 检查已安装版本并与 GitHub 最新版对比。
+pub async fn check_7z_version(config_dir: &Path) -> Result<crate::SevenZipVersionDto, SevenzError> {
+    let (latest, latest_error) = match download::latest_version().await {
+        Ok(version) => (version, None),
+        Err(err) => {
+            log::debug!("读取 7-Zip 最新版本失败: {err}");
+            (String::new(), Some(LATEST_UNAVAILABLE.to_owned()))
+        }
+    };
+    let installed = {
+        let binding = SEVENZ_COMMAND.lock().unwrap().clone();
+        let command = match binding {
+            Some(command) => command,
+            None => match sevenz_command_local(config_dir) {
+                Some(command) => command,
+                // 未安装：installed 留空，交给 UI 显示 Download。
+                None => String::new(),
+            },
+        };
+        if command.is_empty() {
+            String::new()
+        } else {
+            match Command::new(command).arg("-h").output() {
+                Ok(output) if output.status.success() => {
+                    let text = String::from_utf8_lossy(&output.stdout);
+                    parse_installed_version(&text).unwrap_or_default()
                 }
-            } else {
-                Err(SevenzError::NotFound7z)
+                _ => String::new(),
             }
         }
-        Err(err) => Err(err.into()),
-    }
-}
-
-pub async fn download_7z(config_dir: &Path) -> Result<(), SevenzError> {
-    // 原逻辑从 7-zip.org/download.html 正则取 mac.tar.xz；
-    // 现在 macOS 改用 ip7z GitHub 发布包，并按 aarch64 / x86_64 区分。
-    let (download_link, filename, dir_name) = if cfg!(target_os = "macos") {
-        let version = "26.06";
-        let compact_version = version.replace('.', "");
-        let filename = if cfg!(target_arch = "aarch64") {
-            format!("7z{compact_version}-mac.tar.xz")
-        } else if cfg!(target_arch = "x86_64") {
-            format!("7z{compact_version}-mac-x64.tar.xz")
-        } else {
-            return Err(SevenzError::CommandError(format!(
-                "不支持的 macOS 架构: {}",
-                std::env::consts::ARCH
-            )));
-        };
-        (
-            format!(
-                "https://github.com/ip7z/7zip/releases/download/{version}/{filename}"
-            ),
-            filename,
-            "7z-macos".to_owned(),
-        )
-    } else {
-        let res = reqwest::get("https://7-zip.org/download.html")
-            .await?
-            .text()
-            .await?;
-        let suffix = if cfg!(windows) {
-            "extra.7z"
-        } else if cfg!(target_os = "linux") {
-            "linux-x64.tar.xz"
-        } else {
-            return Err(SevenzError::CommandError(format!(
-                "不支持的操作系统: {}",
-                std::env::consts::OS
-            )));
-        };
-        let re = Regex::new(&format!(r#"href="a/(7z[0-9.]+-{suffix})""#)).unwrap();
-        let filename = re
-            .captures(&res)
-            .and_then(|link| link.get(1))
-            .map(|name| name.as_str().to_owned())
-            .ok_or_else(|| {
-                SevenzError::CommandError(format!("未找到 7-Zip 下载地址: {suffix}"))
-            })?;
-        (
-            format!("https://7-zip.org/a/{filename}"),
-            filename,
-            if cfg!(windows) {
-                "7z-extra".to_owned()
-            } else {
-                "7z-linux".to_owned()
-            },
-        )
     };
-    log::info!("download_link: {download_link}, filename: {filename}, dir_name: {dir_name}");
-    let mut res = reqwest::get(&download_link).await?;
-    if !config_dir.exists() {
-        fs::create_dir(config_dir)?;
-    }
-    let file_path = config_dir.join(&filename);
-    {
-        let mut dest = fs::File::create(&file_path)?;
-        while let Some(chunk) = res.chunk().await? {
-            io::copy(&mut chunk.as_ref(), &mut dest)?;
-        }
-    }
-
-    let target_dir = config_dir.join(&dir_name);
-    if !target_dir.exists() {
-        fs::create_dir(&target_dir)?;
-    }
-
-    let output = Command::new("tar")
-        .arg("-xvf")
-        .arg(&file_path)
-        .arg("-C")
-        .arg(&target_dir)
-        .output()?;
-    fs::remove_file(&file_path)?;
-    if output.status.success() {
-        sevenz_command_local(config_dir);
-    } else {
-        return Err(SevenzError::CommandError(format!(
-            "解压 7-Zip 失败: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )));
-    }
-    Ok(())
+    let update_available = update_is_available(&installed, &latest, latest_error.as_deref());
+    log::debug!(
+        "7-Zip 版本检查: installed={installed}, latest={latest}, latest_error={latest_error:?}, update_available={update_available}, debug={}",
+        cfg!(debug_assertions)
+    );
+    Ok(crate::SevenZipVersionDto {
+        installed,
+        latest,
+        latest_error,
+        update_available,
+    })
 }
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn parses_version_from_help_output() {
+        let help = "7-Zip 24.09 (x64) : Copyright (c) 1999-2024 Igor Pavlov\n\nUsage";
+        assert_eq!(parse_installed_version(help).as_deref(), Some("24.09"));
+        let mac = "7-Zip 26.06 : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-07";
+        assert_eq!(parse_installed_version(mac).as_deref(), Some("26.06"));
+        // 7zz 实际输出在 "7-Zip" 后带 "(z)" 标记
+        let zz = "7-Zip (z) 24.08 (x64) : Copyright (c) 1999-2024 Igor Pavlov";
+        assert_eq!(parse_installed_version(zz).as_deref(), Some("24.08"));
+        assert_eq!(parse_installed_version("no version here"), None);
+        assert_eq!(parse_installed_version("7-Zip"), None);
+    }
+
+    #[test]
+    fn compares_versions_numerically() {
+        assert!(version_is_older("24.09", "26.06"));
+        assert!(version_is_older("26.06", "26.07"));
+        assert!(!version_is_older("26.06", "26.06"));
+        assert!(!version_is_older("26.06", "24.09"));
+        assert!(!version_is_older("26.6", "26.06")); // 数字段相等
+        assert!(version_is_older("26.06", "26.06.1"));
+    }
+
+    #[test]
+    fn github_unavailable_disables_update_even_in_debug() {
+        assert!(!update_is_available("24.09", "", Some(LATEST_UNAVAILABLE)));
+        assert!(!update_is_available("", "", Some(LATEST_UNAVAILABLE)));
+        assert!(update_is_available("24.09", "26.06", None));
+    }
+}
+
+/// 三平台统一从 ip7z GitHub Release 下载，实现在 `download` 子模块。
+pub use download::download_7z;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Archive {

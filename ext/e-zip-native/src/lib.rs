@@ -38,6 +38,29 @@ pub struct AppConfigDto {
     pub target: TargetDto,
     pub auto_delete: bool,
     pub passwords: Vec<String>,
+    pub color_scheme: String,
+    pub theme: String,
+    pub window: WindowDto,
+}
+
+/// Persisted main-window size.
+#[derive(Debug, Clone, JsObject)]
+pub struct WindowDto {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 本地 7-Zip 版本与 GitHub 最新版的对比结果。
+#[derive(Debug, Clone, JsObject)]
+pub struct SevenZipVersionDto {
+    /// 已安装版本号，如 "24.09"；未安装时为空字符串。
+    pub installed: String,
+    /// GitHub 发布的最新版本号，如 "26.06"；获取失败时为空字符串。
+    pub latest: String,
+    /// GitHub 最新版获取失败时的提示，成功时为 None；有值时不应下载。
+    pub latest_error: Option<String>,
+    /// 已安装版本落后于最新版本，且最新版可用。
+    pub update_available: bool,
 }
 
 /// One archive selected for listing or extraction.
@@ -114,6 +137,8 @@ pub struct UnzipEventDto {
 #[prop(tag = "type")]
 pub enum UnzipStatusDto {
     Running,
+    Testing,
+    Failed { message: String },
     Ok { path: String },
     Completed,
 }
@@ -174,10 +199,10 @@ pub struct EZip;
 
 #[module]
 impl EZip {
-    /// 原 `commands.check7zVersion`。
-    pub async fn check7z_version() -> Result<String, String> {
+    /// 原 `commands.check7zVersion`；对比已安装版本与 GitHub 最新版。
+    pub async fn check7z_version() -> Result<SevenZipVersionDto, String> {
         let dir = data_dir().ok_or_else(|| "no app data directory".to_owned())?;
-        sevenz::check_7z_version(&dir).map_err(err)
+        sevenz::check_7z_version(&dir).await.map_err(err)
     }
 
     /// 原 `commands.download7z`；macOS 按架构选择 GitHub 发布包。
@@ -288,6 +313,10 @@ impl EZip {
                 Ok((path, status)) => {
                     let status = match status {
                         sevenz::unzip::UnzipedArchiveStatus::Running => UnzipStatusDto::Running,
+                        sevenz::unzip::UnzipedArchiveStatus::Testing => UnzipStatusDto::Testing,
+                        sevenz::unzip::UnzipedArchiveStatus::Failed(message) => {
+                            UnzipStatusDto::Failed { message }
+                        }
                         sevenz::unzip::UnzipedArchiveStatus::Ok(path) => UnzipStatusDto::Ok {
                             path: path.to_string_lossy().into_owned(),
                         },

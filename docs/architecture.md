@@ -1,0 +1,41 @@
+# 架构总览
+
+e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有一个：`e-zip-native` 导出的 `EZip` module。Rust 侧完成 7z 调用、文件树构建、配置读写和解压落地，TSX 侧把返回的 DTO 包装成可渲染的 `FileStore`，并用纯函数维护交互状态。
+
+## 从 Tauri + SolidJS 迁移到 NSH
+
+项目原先是 Tauri 命令加 SolidJS store 的结构。当前代码里的注释保留了原实现的位置，迁移替换的是宿主和响应式实现，没有重写业务规则。主要对应关系：
+
+| 原实现 | 现在 |
+| --- | --- |
+| `invoke("...")` | `EZip` 上的 async 方法 |
+| `emit` / `listen` | module 方法的 `Callback<T>` 参数 |
+| Specta `Type` DTO | `JsObject` DTO，属性 camelCase |
+| `dialog.open({ directory: true })` | `pick_paths(OpenDialog::folders())` |
+| Solid Context Provider | 模块级 `signal` |
+| `createStore` + `produce` 就地更新 | signal + 不可变 `patchFile` |
+| `createMediaQuery` | `windowSize()` |
+
+`lib.rs:178` 的注释集中记录了这个映射。`emit`/`listen` 换成回调后，订阅的生命周期由原生侧管理，UI 不再需要手动取消监听。
+
+## 分层
+
+- `ext/e-zip-native/src/lib.rs`：DTO 定义、`EZip` module，以及 nshm 的样例导出（`Badge`、`Format`、`Counter`）。业务入口是 `EZip`。
+- `ext/e-zip-native/src/sevenz/`：7z 命令行封装、文件树、分卷规则、错误类型和回收站删除。
+- `ext/e-zip-native/src/config.rs`：`config.toml` 的数据模型与 `AppConfigDto` 转换。
+- `src/model.ts`、`src/utils.ts`：UI 侧类型与纯函数。DTO 在这里包装成 `FileTree` / `FileStore`。
+- `src/components/`：组件、模块级 signal 和用户交互。
+
+`Badge`、`Format`、`Counter` 是模板留下的示例导出，与解压业务无关；真正被应用调用的是 `EZip`。
+
+## DTO 边界
+
+所有跨语言数据都定义在 `lib.rs:28` 到 `lib.rs:136`，用 `#[derive(JsObject)]` 生成到 `.nsh/types/e-zip-native.d.ts`。带 `#[prop(tag = "...")]` 的枚举在 TS 侧成为可辨识联合：UI 用 `event.result.status`（`"ok"` / `"error"`）和 `event.status.type`（`"running"` / `"ok"` / `"completed"`）分支，而不是解析字符串或异常。
+
+`EZip` 的方法都是 `async fn`。除了长任务本身需要异步，配置读写也这么做：`lib.rs:207` 和 `lib.rs:212` 的注释说明，同步 module 调用构造 JS 对象时没有响应式运行时。
+
+## 线程与事件
+
+列目录、配置读写、删除在 async 方法里直接完成，结果通过 `Callback` 回传。解压耗时较长，放在独立 Rust 线程顺序处理；线程通过 `mpsc` 发送 `(archive_path, status)`，async 循环每 16ms 轮询一次通道并调用 `Callback`（`lib.rs:270`）。因此 TSX 看到的解压进度是逐条事件，而不是一个阻塞调用。
+
+Rust 侧不持有 UI 状态。`archives_have_root_dir` 和 `FILES_MODIFIED` 是进程级缓存，供列目录和解压两个阶段共享，不参与界面渲染。
