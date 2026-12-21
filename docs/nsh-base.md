@@ -21,7 +21,7 @@ TSX 侧没有 `isDebug` / `isDev` API（只有 `debug(...)` 输出到控制台�
 `nsh` 的 Rust 侧有两个 `data_dir()`，调用时机不同、后果不同：
 
 - `use nsh_core::prelude::*` 带进来的 ambient `data_dir()` 依赖 reactive runtime，只能在响应式运行时内调用；在 runtime 外（如 mount 前的同步 native 调用）触发会 panic。
-- `nsh_core::data_dir()` 是 app_dirs 版本，返回应用数据目录，不依赖 reactive runtime，可在 native module call 里安全使用。
+- `nsh_core::data_dir()` 是 app_dirs 版本，返回应用数据目录，不依赖 reactive runtime，可在 native module call 里安全使用，但**只能在引擎线程**：它读 `engine_context`，在 `std::thread::spawn` 开的线程里返回 `None`。要在工作线程里写数据目录，先在 native 命令（引擎线程）取好 `data_dir()` 再传进去，或把落库挪回收到事件后的引擎线程。踩过的坑：解压历史在解压线程里调 `data_dir()` 落库，永远拿到 `None`，`history.json` 从没写过，表现为运行时有历史、重启后全丢。
 
 踩过的坑：曾经为了在 mount 前同步读配置，给 `EZip` 加了同步 getter `saved_theme()` / `saved_color_scheme()`，直接访问 `CONFIG: LazyLock<Mutex<AppConfig>>`。`CONFIG` 初始化时用了 ambient `data_dir()`，在 runtime 外 panic，把 `LazyLock` 永久 poison，之后所有配置访问都报 `LazyLock instance has previously been poisoned`。解法是把 `CONFIG` 初始化里的 `data_dir()` 换成 `nsh_core::data_dir()`。
 

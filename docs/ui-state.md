@@ -35,7 +35,7 @@ TSX 侧没有 Context Provider，状态都是模块级 `signal`。组件通过�
 
 - `Running`：`unzipStatus = "Running"`，标题行的刷新按钮换成 Loading 按钮，删除按钮禁用。
 - `Ok(path)`：把路径按分隔符拆开后调用 `markUnzipped`，重算计数，`unzippingFile` 记下最后一段名字。节点颜色优先级是解压中（蓝）> 已解压完成（紫）> 普通（ink）。
-- `Completed`：`unzipStatus = "Completed"`；若 `isUnzipCompleted` 成立，把整组路径写入 `unzipedPaths` 和 `recentlyUnzipedPath`，供删除按钮使用。
+- `Completed`：`unzipStatus = "Completed"`；若 `isUnzipCompleted` 成立，把整组路径写入 `unzipedPaths` 和 `recentlyUnzipedPath`，供删除按钮使用。事件携带的 `destinations`（本次落地的顶层路径）同时经 `appendUnzipHistory` 即时追加到 `unzipHistory`，让历史视图不必重启就可见。
 
 ## 路径与编码约定
 

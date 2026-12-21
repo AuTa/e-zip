@@ -31,9 +31,9 @@ e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有�
 
 ## DTO 边界
 
-所有跨语言数据都定义在 `lib.rs:28` 到 `lib.rs:136`，用 `#[derive(JsObject)]` 生成到 `.nsh/types/e-zip-native.d.ts`。带 `#[prop(tag = "...")]` 的枚举在 TS 侧成为可辨识联合：UI 用 `event.result.status`（`"ok"` / `"error"`）和 `event.status.type`（`"running"` / `"ok"` / `"completed"`）分支，而不是解析字符串或异常。
+所有跨语言数据都定义在 `ext/e-zip-native/src/lib.rs` 的 DTO 区，用 `#[derive(JsObject)]` 生成到 `.nsh/types/e-zip-native.d.ts`。带 `#[prop(tag = "...")]` 的枚举在 TS 侧成为可辨识联合：UI 用 `event.result.status`（`"ok"` / `"error"`）和 `event.status.type`（`"running"` / `"ok"` / `"completed"`）分支，而不是解析字符串或异常。`Completed { destinations }` 把本次落地的路径交给 TSX 即时刷新历史，见 `docs/history.md`。
 
-`EZip` 的方法都是 `async fn`。除了长任务本身需要异步，配置读写也这么做：`lib.rs:207` 和 `lib.rs:212` 的注释说明，同步 module 调用构造 JS 对象时没有响应式运行时。
+`EZip` 的方法都是 `async fn`。除了长任务本身需要异步，配置读写与历史读写也这么做：`init_config` / `update_config` / `load_history` / `open_path` 的注释说明，同步 module 调用构造 JS 对象时没有响应式运行时。
 
 ## 线程与事件
 
