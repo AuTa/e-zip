@@ -10,11 +10,7 @@ import { Password } from "./index";
 
 config.set({
     target: { dir: "", canInput: false },
-    autoDelete: false,
     passwords: ["历史密码A", "历史密码B"],
-    colorScheme: "system",
-    theme: "system",
-    window: { width: 0, height: 0 },
 });
 
 mount(() => (

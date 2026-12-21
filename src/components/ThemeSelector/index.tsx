@@ -1,6 +1,6 @@
 /**
  * 五个内置设计主题选择器，对应 shadcn-nsh 官网 themes 页的 palettes 模式。
- * 选中后由 Config 调用 selectTheme 应用主题并写回 config.toml；与 colorScheme（明暗）独立。
+ * 选中后由 Config 调用 selectTheme 应用主题并写回 Storage；与 colorScheme（明暗）独立。
  */
 import { View } from "nsh";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "shadcn-nsh/select";

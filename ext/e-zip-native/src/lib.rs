@@ -15,7 +15,9 @@ mod config;
 mod sevenz;
 
 static CONFIG: LazyLock<Mutex<config::AppConfig>> = LazyLock::new(|| {
-    let dir = data_dir().unwrap_or_else(|| PathBuf::from("."));
+    // app_dirs 版本不依赖 reactive runtime：CONFIG 由前端 initConfig 读取密码列表/target_dir，
+    // 这条路径要保持对调用时机无依赖，避免 ambient data_dir 在 runtime 外 panic 毒化 LazyLock。
+    let dir = nsh_core::data_dir().unwrap_or_else(|| PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("config.toml");
     let loaded = config::AppConfig::load_from_file(&path);
@@ -36,18 +38,7 @@ pub struct TargetDto {
 #[derive(Debug, Clone, JsObject)]
 pub struct AppConfigDto {
     pub target: TargetDto,
-    pub auto_delete: bool,
     pub passwords: Vec<String>,
-    pub color_scheme: String,
-    pub theme: String,
-    pub window: WindowDto,
-}
-
-/// Persisted main-window size.
-#[derive(Debug, Clone, JsObject)]
-pub struct WindowDto {
-    pub width: u32,
-    pub height: u32,
 }
 
 /// 本地 7-Zip 版本与 GitHub 最新版的对比结果。

@@ -11,11 +11,7 @@ import { UnzipControl } from "./index";
 
 config.set({
     target: { dir: "/tmp/output", canInput: false },
-    autoDelete: false,
     passwords: [],
-    colorScheme: "system",
-    theme: "system",
-    window: { width: 0, height: 0 },
 });
 
 const files = signal<FileStore[]>([

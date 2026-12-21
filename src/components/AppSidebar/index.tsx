@@ -1,9 +1,9 @@
 /**
  * 原：SidebarProvider + SidebarTrigger 控制可折叠 Sidebar，Header/Content/Footer 三段布局，小屏自动折叠。
- * 现：用 sidebarOpen signal 保存折叠状态，windowSize 替代 createMediaQuery；边栏顶天、半透明，
- *     顶部留出标题栏高度避开 macOS 红黄绿按钮，标题在头部，折叠按钮在右侧标题栏。
+ * 现：sidebarOpen signal 控制手动折叠；窗口宽度 <768 的自动折叠交给 Tailwind 的 max-md 断点 class，
+ *     不再读 windowSize。边栏顶天、半透明，顶部留出标题栏高度避开 macOS 红黄绿按钮。
  */
-import { signal, Text, View, windowSize } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Button } from "shadcn-nsh/button";
 import { TITLE_BAR_HEIGHT } from "shadcn-nsh/title-bar";
 
@@ -33,9 +33,6 @@ export function translucent(color: string, a: number): string {
     return resolved;
 }
 
-const compact = () => windowSize().width < 768;
-const collapsed = () => compact() || !sidebarOpen();
-
 export function SidebarTrigger() {
     return (
         <Button
@@ -50,9 +47,12 @@ export function SidebarTrigger() {
 }
 
 export function AppSidebar() {
+    const folded = () => !sidebarOpen();
+
     return (
         <View
             testID="app-sidebar"
+            class={folded() ? "w-[72px] px-4 pb-2 items-center" : "w-64 max-md:w-[72px] max-md:px-4 max-md:pb-2 max-md:items-center max-md:px-4 px-3 pb-3 items-stretch"}
             macos={{
                 backdrop: {
                     material: "sidebar",
@@ -62,18 +62,12 @@ export function AppSidebar() {
             }}
             windows={{ backdrop: { material: "blur" } }}
             style={{
-                // 折叠宽 72 容得下 macOS 三个交通灯，避免右边界线切过系统控件。
-                width: collapsed() ? 72 : 256,
                 backgroundColor: translucent(colors.card, 0),
                 borderRightWidth: 1,
                 borderRightColor: colors.line,
                 // 边栏顶天，顶部空出系统标题栏区域，避免和 macOS 红黄绿按钮重叠。
                 paddingTop: TITLE_BAR_HEIGHT,
-                paddingHorizontal: collapsed() ? 16 : 12,
-                paddingBottom: collapsed() ? 8 : 12,
                 gap: 12,
-                // 折叠后只有图标，在边栏宽度方向居中；展开态文字靠左。
-                alignItems: collapsed() ? "center" : "stretch",
             }}
         >
             <View
@@ -93,15 +87,18 @@ export function AppSidebar() {
                 >
                     <Text style={{ color: colors.card, fontSize: 10 }}>{"7Z"}</Text>
                 </View>
-                <If when={!collapsed()}>
-                    <Text style={{ fontWeight: "600", color: colors.foreground }}>{"e-zip"}</Text>
-                </If>
+                <Text
+                    class={folded() ? "hidden" : "max-md:hidden"}
+                    style={{ fontWeight: "600", color: colors.foreground }}
+                >
+                    {"e-zip"}
+                </Text>
             </View>
 
-            <View testID="sidebar-content" style={{ flex: 1, gap: 8 }}>
+            <View testID="sidebar-content" class="flex-1 gap-2">
                 <View
                     testID="sidebar-settings"
-                    style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 }}
+                    class="flex-row items-center gap-2 py-2"
                 >
                     <View
                         style={{
@@ -115,30 +112,29 @@ export function AppSidebar() {
                     >
                         <Text style={{ color: colors.card, fontSize: 9 }}>{"7Z"}</Text>
                     </View>
-                    <If when={!collapsed()}>
-                        <Text style={{ color: colors.foreground }}>{"设置"}</Text>
-                    </If>
+                    <Text class={folded() ? "hidden" : "max-md:hidden"} style={{ color: colors.foreground }}>
+                        {"设置"}
+                    </Text>
                 </View>
             </View>
 
-            <View testID="sidebar-footer" style={{ gap: 4 }}>
-                <If when={!collapsed()}>
+            <View testID="sidebar-footer" class="gap-1">
+                <View class={folded() ? "hidden" : "max-md:hidden"}>
                     <SevenZipVersion />
-                </If>
-                <If when={collapsed()}>
-                    <View
-                        style={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: 4,
-                            backgroundColor: colors.primary,
-                            alignItems: "center",
-                            justifyContent: "center",
-                        }}
-                    >
-                        <Text style={{ color: colors.card, fontSize: 9 }}>{"7Z"}</Text>
-                    </View>
-                </If>
+                </View>
+                <View
+                    class={folded() ? "" : "max-md:flex hidden"}
+                    style={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: 4,
+                        backgroundColor: colors.primary,
+                        alignItems: "center",
+                        justifyContent: "center",
+                    }}
+                >
+                    <Text style={{ color: colors.card, fontSize: 9 }}>{"7Z"}</Text>
+                </View>
             </View>
         </View>
     );

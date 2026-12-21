@@ -4,22 +4,14 @@
  */
 import { mount } from "nsh";
 import { Window } from "nsh/desktop";
-import { selectTheme } from "shadcn-nsh/theme";
-import nativeTheme from "shadcn-nsh/themes/native";
 
 import { App } from "./src/components/App";
+import { initSavedSettings } from "./src/components/Config";
 
-selectTheme(nativeTheme());
+await initSavedSettings();
 
 mount(() => (
-    <Window
-        id="main"
-        title="e-zip"
-        titleBar={{ style: "hidden" }}
-        transparent
-        defaultSize={{ width: 1000, height: 700 }}
-        minSize={{ width: 640, height: 480 }}
-    >
+    <Window id="main" title="e-zip" titleBar={{ style: "hidden" }} transparent>
         <App />
     </Window>
 ));

@@ -3,7 +3,7 @@
  * 新增全局概览与当前解压详情。状态全部来自 src/store.ts，跟着解压实时变化。
  * 这是工作流面板不是可隐藏的设置，所以不折叠。
  */
-import { signal, Text, View, windowSize } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Badge } from "shadcn-nsh/badge";
 import { Label } from "shadcn-nsh/label";
 import { Progress } from "shadcn-nsh/progress";
@@ -167,7 +167,7 @@ function CurrentUnzip() {
 export function UnzipSetting() {
     // 宽屏两栏时，右栏列表框在标题行（按钮高度 controlHeight.md）下方；中栏标题行取同样高度，
     // 让概览卡片行顶部与列表框顶部齐平。窄屏三行堆叠时标题行用自然高度。
-    const wide = () => windowSize().width >= 1024;
+    // 断点用容器查询（@5xl = 主区容器宽 ≥ 1024），不再读 windowSize。
     return (
         <View
             testID="unzip-setting"
@@ -184,10 +184,8 @@ export function UnzipSetting() {
         >
             <View
                 testID="unzip-overview-header"
-                style={{
-                    height: wide() ? controlHeight.md : undefined,
-                    justifyContent: "center",
-                }}
+                class={`@5xl:h-[${controlHeight.md}px]`}
+                style={{ justifyContent: "center" }}
             >
                 <Label class="font-semibold">{"解压概览"}</Label>
             </View>
@@ -195,13 +193,7 @@ export function UnzipSetting() {
             <ProgressDivider />
             <CurrentUnzip />
             <Separator />
-            <View
-                testID="unzip-fields"
-                style={{
-                    flexDirection: wide() ? "column" : "row",
-                    gap: 8,
-                }}
-            >
+            <View testID="unzip-fields" class="flex-row gap-2 @5xl:flex-col">
                 <View style={{ flex: 1, minWidth: 0 }}>
                     <TargetDir />
                 </View>

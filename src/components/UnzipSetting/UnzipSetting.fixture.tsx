@@ -12,11 +12,7 @@ import { UnzipSetting } from "./index";
 
 config.set({
     target: { dir: "/tmp/unzip-setting", canInput: false },
-    autoDelete: false,
     passwords: ["历史密码"],
-    colorScheme: "system",
-    theme: "system",
-    window: { width: 0, height: 0 },
 });
 
 const ARCHIVE = "/tmp/unzip-setting/sample.7z";

@@ -6,7 +6,10 @@
   "build": 1,
   "window": {
     "transparent": true,
-    "titleBar": { "style": "hidden", "height": 40 }
+    "titleBar": { "style": "hidden", "height": 40 },
+    "defaultSize": { "width": 1000, "height": 700 },
+    "minSize": { "width": 640, "height": 480 },
+    "restoreBounds": true
   },
   "locales": [
   	"en-US",

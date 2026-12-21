@@ -2,25 +2,22 @@
  * 对应原 App.tsx：边栏顶天，标题栏只覆盖主区；标题文字在边栏头部，折叠按钮在标题栏左侧。
  * 主区内容区在 lg 断点从三行改三列。
  */
-import { View, windowSize } from "nsh";
+import { View } from "nsh";
 import { TitleBar } from "nsh/base";
-import { currentWindow, isAvailable } from "nsh/desktop";
-import { Separator } from "shadcn-nsh/separator";
 
 import { colors } from "shadcn-nsh/theme";
 import { ArchiveContents } from "./ArchiveContents";
 import { AppSidebar, SidebarTrigger } from "./AppSidebar";
 import { ColorSchemeSelector } from "./ColorSchemeSelector";
-import { initConfig } from "./Config";
+import { bootstrapConfig } from "./Config";
 import { ThemeSelector } from "./ThemeSelector";
 import { UnzipSetting } from "./UnzipSetting";
 
 export function App() {
-    initConfig(isAvailable ? currentWindow() : undefined);
-    const wide = () => windowSize().width >= 1024;
+    bootstrapConfig();
 
     return (
-        <View testID="app-root" style={{ flex: 1, flexDirection: "row" }}>
+        <View testID="app-root" class="@container" style={{ flex: 1, flexDirection: "row" }}>
             <AppSidebar />
             <View
                 testID="app-main"
@@ -51,22 +48,17 @@ export function App() {
                 </TitleBar>
                 <View
                     testID="app-content"
-                    style={{
-                        flex: 1,
-                        minHeight: 0,
-                        display: "grid",
-                        gridTemplateColumns: wide() ? "2fr auto 3fr" : undefined,
-                        gridTemplateRows: wide() ? "minmax(0, 1fr)" : "auto auto minmax(0, 1fr)",
-                    }}
+                    class="grid grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] @5xl:grid-cols-[2fr_auto_3fr] @5xl:grid-rows-[minmax(0,1fr)]"
+                    style={{ flex: 1, minHeight: 0 }}
                 >
-                    <View testID="app-settings" style={{ minWidth: 0, minHeight: 0 }}>
+                    <View testID="app-settings" class="min-w-0 min-h-0">
                         <UnzipSetting />
                     </View>
-                    <Separator
+                    <View
                         testID="app-separator"
-                        orientation={wide() ? "vertical" : "horizontal"}
+                        class="bg-border shrink-0 self-stretch w-full h-px @5xl:w-px @5xl:h-auto"
                     />
-                    <View testID="app-archive" style={{ minWidth: 0, minHeight: 0, display: "flex" }}>
+                    <View testID="app-archive" class="min-w-0 min-h-0 flex">
                         <ArchiveContents />
                     </View>
                 </View>

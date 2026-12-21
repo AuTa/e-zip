@@ -1,7 +1,6 @@
 /**
  * 明暗选择器：下拉菜单选择 Light / Dark / System 并设置 colorScheme（明暗），与 Theme（设计主题）正交。
- * 选中值写入 appConfig.colorScheme 并写回 config.toml；setColorScheme 由 Config.applyColorScheme 统一处理，
- * 启动时也由 initConfig 应用已保存的明暗。
+ * 选中值写入 appConfig.colorScheme 并写回 Storage；启动时由入口 await initSavedSettings 恢复。
  *
  * trigger 不放 children、title 由 SelectItem 子组件注册，placeholder 走 Select root：
  * 这样避开 SelectValue / 字符串 children 在 effect 里写 prompt signal 的警告。

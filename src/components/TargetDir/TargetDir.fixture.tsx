@@ -9,11 +9,7 @@ import { TargetDir } from "./index";
 
 config.set({
     target: { dir: "/tmp/initial", canInput: false },
-    autoDelete: false,
     passwords: [],
-    colorScheme: "system",
-    theme: "system",
-    window: { width: 0, height: 0 },
 });
 
 mount(() => (

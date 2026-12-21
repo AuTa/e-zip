@@ -1,12 +1,31 @@
 /**
- * App 布局回归测试：覆盖主区单层网格、标题栏主题选择器与侧栏折叠按钮，以及 lg 断点的三列/三行切换。
- * 宽窗口用 1280，窄窗口用 900；两者都高于 sidebar 的 768 自动折叠阈值。
+ * App 布局回归测试：覆盖主区单层网格、标题栏主题选择器与侧栏折叠按钮，以及 @5xl 断点的三列/三行切换。
+ * 宽窗口用 1024，窄窗口用 900；两者都高于 sidebar 的 768 自动折叠阈值。
  */
 import { expect, open, test } from "nsh/test";
 
-async function setup(width: number) {
-    return open("./App.tsx", { width, height: 700 });
+async function setup(width: number, savedTheme = "system") {
+    return open("./App.tsx", {
+        width,
+        height: 700,
+        storage: {
+            "e-zip-ui": JSON.stringify({ theme: savedTheme, colorScheme: "system", autoDelete: false }),
+        },
+        modules: {
+            "e-zip-native": {
+                "EZip.initConfig": () => ({
+                    target: { dir: "", canInput: false },
+                    passwords: [],
+                }),
+            },
+        },
+    });
 }
+
+test("启动时同步应用已保存的主题", async () => {
+    const app = await setup(900, "material");
+    expect(app.texts()).toContain("Material");
+});
 
 test("渲染设置区、侧栏标题和压缩内容", async () => {
     const app = await setup(900);
