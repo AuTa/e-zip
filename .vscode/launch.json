@@ -1,56 +1,33 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "type": "cppvsdbg",
-            "request": "launch",
-            "name": "Windows Tauri Development Debug",
-            "cwd": "${workspaceFolder}",
-            "program": "${workspaceRoot}/src-tauri/target/debug/e-zip.exe",
-            // task for the `beforeDevCommand` if used, must be configured in `.vscode/tasks.json`
-            "preLaunchTask": "tauri:dev",
-            "postDebugTask": "Terminate All Tasks"
-        },
-        {
-            "type": "lldb",
-            "request": "launch",
-            "name": "Tauri Development Debug",
-            "cargo": {
-                "args": [
-                    "build",
-                    "--manifest-path=./src-tauri/Cargo.toml",
-                    "--no-default-features"
-                ]
-            },
-            // task for the `beforeDevCommand` if used, must be configured in `.vscode/tasks.json`
-            "preLaunchTask": "ui:dev"
-        },
-        {
-            "type": "lldb",
-            "request": "launch",
-            "name": "Tauri Production Debug",
-            "cargo": {
-                "args": [
-                    "build",
-                    "--release",
-                    "--manifest-path=./src-tauri/Cargo.toml"
-                ]
-            },
-            // task for the `beforeBuildCommand` if used, must be configured in `.vscode/tasks.json`
-            "preLaunchTask": "ui:build"
-        },
-        {
-            "name": "Front-end App Debug",
-            "type": "msedge",
-            "request": "launch",
-            "version": "stable",
-            "runtimeExecutable": "${workspaceFolder}/src-tauri/target/debug/e-zip.exe", // Path to your app in debug mode.
-            "useWebView": true,
-            "webRoot": "${workspaceFolder}",
-            "preLaunchTask": "ui:dev",
-        },
-    ]
+  // nsh 没有 VS Code 调试适配器：F5 直接用 nsh run 启动应用与热更新，日志走集成终端。
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "nsh: Run App (macOS/Linux)",
+      "program": "nsh",
+      "args": ["run"],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated"
+    },
+    {
+      "type": "cppvsdbg",
+      "request": "launch",
+      "name": "nsh: Run App (Windows)",
+      "program": "nsh",
+      "args": ["run"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "nsh: Run App (web)",
+      "program": "nsh",
+      "args": ["run", "--target", "web"],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated"
+    }
+  ]
 }
