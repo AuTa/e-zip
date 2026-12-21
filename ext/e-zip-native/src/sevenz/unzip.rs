@@ -116,7 +116,7 @@ fn test_error(output: &std::process::Output) -> String {
 }
 
 fn sevenz_test(archive: &Archive, password: Option<String>) -> Result<ArchiveCount, String> {
-    let mut command = sevenz_command().unwrap();
+    let mut command = sevenz_command().map_err(|e| e.to_string())?;
     command.args(TEST_COMMAND_ARGS);
     if let Some(password) = password.filter(|p| !p.is_empty()) {
         command.set_password(&password);
@@ -177,7 +177,13 @@ fn sevenz_extract(
             return false;
         }
     };
-    let mut command = sevenz_command().unwrap();
+    let mut command = match sevenz_command() {
+        Ok(command) => command,
+        Err(e) => {
+            *last_error = e.to_string();
+            return false;
+        }
+    };
     command.args(EXTRACT_COMMAND_ARGS);
 
     let temp_dir = TempTargetDir::new(archive.path.to_owned(), target_dir.to_owned());
@@ -196,14 +202,18 @@ fn sevenz_extract(
 
     let (_watcher, rx) = temp_dir.watcher();
 
-    let mut child = command
+    let mut child = match command
         .stdin(Stdio::null()) // 阻止输入密码.
         .stdout(Stdio::null())
         .spawn()
-        .inspect_err(|_| {
+    {
+        Ok(child) => child,
+        Err(e) => {
+            *last_error = format!("无法启动 7z 解压：{e}");
             temp_dir.delete();
-        })
-        .expect("7z extract failed"); // PANIC!
+            return false;
+        }
+    };
 
     let mut watcher_floder_paths = HashSet::new();
     let mut watcher_file_paths = HashSet::new();
