@@ -17,6 +17,15 @@ async function setup(width: number, savedTheme = "system") {
                     target: { dir: "", canInput: false },
                     passwords: [],
                 }),
+                "EZip.loadHistory": () => [
+                    {
+                        destination: "/out/folder-a",
+                        sourceArchive: "/src/sample.7z",
+                        sourceExists: true,
+                        atMs: 0,
+                    },
+                ],
+                "EZip.openPath": () => undefined,
             },
         },
     });
@@ -131,4 +140,18 @@ test("宽屏解压路径与密码列表上下堆叠", async () => {
 
     expect(Math.abs(dir.x - pw.x)).toBeLessThan(2);
     expect(dir.y).toBeLessThan(pw.y);
+});
+
+test("侧栏切换视图：历史接管主区，返回解压恢复三块布局", async () => {
+    const app = await setup(900);
+    expect(app.layout("id:app-content")).not.toBeNull();
+
+    await app.press("id:sidebar-view-history");
+    expect(app.layout("id:history-view")).not.toBeNull();
+    expect(app.layout("id:app-content")).toBeNull();
+    expect(app.texts()).toContain("/out/folder-a");
+
+    await app.press("id:history-back");
+    expect(app.layout("id:app-content")).not.toBeNull();
+    expect(app.layout("id:history-view")).toBeNull();
 });

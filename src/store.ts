@@ -4,7 +4,12 @@
  * 独立于视图组件，历史 page 替换整个主区时状态不中断。
  */
 import { signal } from "nsh";
-import { EZip, type ArchiveContentsDto, type UnzipEventDto } from "e-zip-native";
+import {
+    EZip,
+    type ArchiveContentsDto,
+    type HistoryEntryDto,
+    type UnzipEventDto,
+} from "e-zip-native";
 
 import { type FileStore } from "./model";
 import {
@@ -24,7 +29,36 @@ export const files = signal<FileStore[]>([]);
 export const expanded = signal<string[]>([]);
 export const unzipedPaths = signal<(string | string[])[]>([]);
 export const recentlyUnzipedPath = signal<string | string[]>("");
+/** 最近解压历史，最新在前；来源是 Rust 侧 data_dir()/history.json。 */
+export const unzipHistory = signal<HistoryEntryDto[]>([]);
 export const dropActive = signal(false);
+/** 主区当前视图：解压工作流或最近解压历史。 */
+export type MainView = "unzip" | "history";
+export const currentView = signal<MainView>("unzip");
+export const MAX_HISTORY = 100;
+
+/** 启动时拉取历史；读不到数据时保留内存里已有的历史，不把列表清空。 */
+export async function loadUnzipHistory() {
+    try {
+        const loaded = await EZip.loadHistory();
+        if (loaded.length > 0) {
+            unzipHistory.set(loaded);
+        }
+    } catch {
+        // 读取失败时保留内存历史，避免把运行时已追加的条目清掉。
+    }
+}
+
+/**
+ * 运行时解压完成后即时追加历史，避免重启才反映。去重/上限与 Rust history::append 一致：
+ * 同一 destination 只留最新一条并插到头部，最多 MAX_HISTORY 条。
+ */
+export function appendUnzipHistory(destination: string, sourceArchive: string, sourceExists: boolean) {
+    const atMs = Date.now();
+    const next = unzipHistory().filter((entry) => entry.destination !== destination);
+    next.unshift({ destination, sourceArchive, sourceExists, atMs });
+    unzipHistory.set(next.slice(0, MAX_HISTORY));
+}
 
 /** 每秒 tick 的时钟：状态旁的计时读取它，数字持续跳动即可证明界面未冻结。 */
 export const clock = signal(Date.now());
@@ -266,6 +300,12 @@ export function handleUnzipedFile(event: UnzipEventDto) {
         return;
     }
 
+    if (status.type === "completed") {
+        // Rust 侧已把落地路径写进 history.json；这里同步内存 signal，让历史视图即时可见。
+        for (const destination of status.destinations) {
+            appendUnzipHistory(destination, event.archivePath, status.sourceExists);
+        }
+    }
     patchFile(match.id, (file) => ({ ...file, unzipStatus: "Completed", unzipFinishedAt: Date.now() }));
     const completed = files().find((file) => file.id === match.id);
     if (completed && isUnzipCompleted(completed)) {

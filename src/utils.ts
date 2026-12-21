@@ -10,6 +10,13 @@ export function norm(value: string): string {
     return value.normalize("NFC");
 }
 
+/** 历史时间的本地显示格式，固定宽度便于对齐，也便于按同一构造断言。 */
+export function formatHistoryTime(atMs: number): string {
+    const date = new Date(atMs);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function fileUrlToPath(uri: string): string {
     if (!uri.startsWith("file:")) return uri;
     let rest = uri.slice("file:".length);

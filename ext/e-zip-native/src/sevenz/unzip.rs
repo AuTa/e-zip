@@ -26,7 +26,8 @@ pub enum UnzipedArchiveStatus {
     Testing,
     Failed(String),
     Cancelled,
-    Completed,
+    /// 解压成功，携带最终落地的顶层路径（供 UI 即时追加历史）与源包此刻是否仍存在。
+    Completed(Vec<PathBuf>, bool),
 }
 
 pub fn unzip(
@@ -279,10 +280,15 @@ fn sevenz_extract(
 
     let output = child.wait_with_output().unwrap();
     if output.status.success() {
-        let _actual_path = temp_dir.remove();
-
+        let landed = temp_dir.remove();
+        // 落库不在这里做：nsh_core::data_dir() 在解压线程（非引擎线程）返回 None。
+        // 由 EZip::unzip_archives 在引擎线程收到 Completed 事件时写 history.json。
+        let source_exists = archive.path.exists();
         sender
-            .send((archive.path.to_owned(), UnzipedArchiveStatus::Completed))
+            .send((
+                archive.path.to_owned(),
+                UnzipedArchiveStatus::Completed(landed, source_exists),
+            ))
             .unwrap();
         // if let Some(actual_path) = actual_path {
         //     let actual_dir = TempTargetDir {
@@ -416,10 +422,13 @@ impl TempTargetDir {
         fs::remove_dir_all(&self.path).is_ok()
     }
 
-    fn remove(&self) -> Option<PathBuf> {
+    /// 把临时目录里的顶层条目移到目标目录，返回全部最终落地路径：一条历史对应一个条目。
+    /// 判定只看记录历史这一刻的实际落地结构，不看解压时的 has_root_dir 标记：
+    /// 顶层条目是文件夹就穿透一层、记录它的直接子项（两层路径），是文件则记录它本身。
+    fn remove(&self) -> Vec<PathBuf> {
         let temp_dir = &self.path;
         let parent_folder = temp_dir.parent().unwrap();
-        let mut result = None;
+        let mut result = Vec::new();
         for entry in fs::read_dir(temp_dir).unwrap() {
             let entry = entry.unwrap();
             let path = entry.path();
@@ -436,8 +445,18 @@ impl TempTargetDir {
                     sub_path.set_extension(extension.to_string());
                 }
             }
-            let _ = fs::rename(path, &sub_path);
-            result = Some(sub_path);
+            if fs::rename(path, &sub_path).is_ok() {
+                if sub_path.is_dir() {
+                    // 文件夹穿透一层：记录它的直接子项，得到两层路径。
+                    if let Ok(children) = fs::read_dir(&sub_path) {
+                        for child in children.flatten() {
+                            result.push(child.path());
+                        }
+                    }
+                } else {
+                    result.push(sub_path);
+                }
+            }
         }
         self.delete();
         result
@@ -496,5 +515,84 @@ impl SevenzOutput<&TempTargetDir> for Command {
         {
             self.arg(output_dir)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ezip-remove-{name}-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn remove_records_top_level_files_and_penetrates_dirs() {
+        let root = scratch_dir("all");
+        let temp = root.join("_EZtest");
+        fs::create_dir_all(temp.join("folder_a")).unwrap();
+        fs::write(temp.join("folder_a/inner.txt"), b"a").unwrap();
+        fs::write(temp.join("loose.txt"), b"b").unwrap();
+        let dir = TempTargetDir {
+            path: temp.clone(),
+            has_root_dir: false,
+        };
+
+        let mut landed = dir.remove();
+        landed.sort();
+        // 文件夹按落地结构穿透一层，文件记录本身；与 has_root_dir 无关。
+        assert_eq!(landed, vec![root.join("folder_a/inner.txt"), root.join("loose.txt")]);
+        assert!(!temp.exists(), "临时目录应被清理");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_penetrates_one_level_for_folder_chain() {
+        let root = scratch_dir("penetrate");
+        let temp = root.join("_EZtest");
+        // 落地结构是 文件夹 -> 文件夹 -> 文件s，只穿透一层、记录直接子项（两层路径）。
+        fs::create_dir_all(temp.join("folder-a/sub")).unwrap();
+        fs::write(temp.join("folder-a/inner.txt"), b"a").unwrap();
+        fs::write(temp.join("folder-a/sub/deep.txt"), b"b").unwrap();
+        let dir = TempTargetDir {
+            path: temp.clone(),
+            has_root_dir: true,
+        };
+
+        let mut landed = dir.remove();
+        landed.sort();
+        // folder-a 的直接子项：inner.txt 与 sub，不继续穿透 sub。
+        assert_eq!(
+            landed,
+            vec![root.join("folder-a/inner.txt"), root.join("folder-a/sub")]
+        );
+        assert!(root.join("folder-a/sub/deep.txt").exists(), "内容仍完整落地");
+        assert!(!temp.exists(), "临时目录应被清理");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_adds_suffix_on_name_collision() {
+        let root = scratch_dir("collision");
+        let temp = root.join("_EZtest");
+        fs::create_dir_all(&temp).unwrap();
+        fs::write(temp.join("dup.txt"), b"new").unwrap();
+        fs::write(root.join("dup.txt"), b"old").unwrap();
+        let dir = TempTargetDir {
+            path: temp,
+            has_root_dir: false,
+        };
+
+        let landed = dir.remove();
+        assert_eq!(landed, vec![root.join("dup.txt.1")]);
+        assert_eq!(fs::read_to_string(root.join("dup.txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(root.join("dup.txt.1")).unwrap(), "new");
+        fs::remove_dir_all(root).unwrap();
     }
 }

@@ -7,8 +7,10 @@ import { Window } from "nsh/desktop";
 
 import { App } from "./src/components/App";
 import { initSavedSettings } from "./src/components/Config";
+import { loadUnzipHistory } from "./src/store";
 
 await initSavedSettings();
+await loadUnzipHistory();
 
 mount(() => (
     <Window id="main" title="e-zip" titleBar={{ style: "hidden" }} transparent>

@@ -8,6 +8,7 @@ import { Button } from "shadcn-nsh/button";
 import { TITLE_BAR_HEIGHT } from "shadcn-nsh/title-bar";
 
 import { colors, resolveColor } from "shadcn-nsh/theme";
+import { currentView } from "../../store";
 import { SevenZipVersion } from "../SevenZipVersion";
 
 export const sidebarOpen = signal(true);
@@ -97,8 +98,18 @@ export function AppSidebar() {
 
             <View testID="sidebar-content" class="flex-1 gap-2">
                 <View
-                    testID="sidebar-settings"
-                    class="flex-row items-center gap-2 py-2"
+                    testID="sidebar-view-unzip"
+                    class={folded() ? "items-center" : "max-md:items-center"}
+                    style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: 6,
+                        backgroundColor: currentView() === "unzip" ? colors.secondary : "transparent",
+                    }}
+                    onPress={() => currentView.set("unzip")}
                 >
                     <View
                         style={{
@@ -113,7 +124,37 @@ export function AppSidebar() {
                         <Text style={{ color: colors.card, fontSize: 9 }}>{"7Z"}</Text>
                     </View>
                     <Text class={folded() ? "hidden" : "max-md:hidden"} style={{ color: colors.foreground }}>
-                        {"设置"}
+                        {"解压"}
+                    </Text>
+                </View>
+                <View
+                    testID="sidebar-view-history"
+                    class={folded() ? "items-center" : "max-md:items-center"}
+                    style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: 6,
+                        backgroundColor: currentView() === "history" ? colors.secondary : "transparent",
+                    }}
+                    onPress={() => currentView.set("history")}
+                >
+                    <View
+                        style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: 4,
+                            backgroundColor: colors.primary,
+                            alignItems: "center",
+                            justifyContent: "center",
+                        }}
+                    >
+                        <Text style={{ color: colors.card, fontSize: 9 }}>{"H"}</Text>
+                    </View>
+                    <Text class={folded() ? "hidden" : "max-md:hidden"} style={{ color: colors.foreground }}>
+                        {"历史"}
                     </Text>
                 </View>
             </View>

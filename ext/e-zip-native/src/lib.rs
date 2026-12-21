@@ -3,7 +3,8 @@
 //! generated from these types into `.nsh/types/e-zip-native.d.ts`.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
+    process::Command,
     sync::{LazyLock, Mutex},
     time::Duration,
 };
@@ -12,6 +13,7 @@ use nsh_base::theme;
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
 
 mod config;
+mod history;
 mod sevenz;
 
 static CONFIG: LazyLock<Mutex<config::AppConfig>> = LazyLock::new(|| {
@@ -39,6 +41,20 @@ pub struct TargetDto {
 pub struct AppConfigDto {
     pub target: TargetDto,
     pub passwords: Vec<String>,
+}
+
+/// One recently extracted top-level entry, for the history view.
+#[derive(Debug, Clone, JsObject)]
+pub struct HistoryEntryDto {
+    /// Final destination path; display name and open-in-finder both derive from it.
+    pub destination: String,
+    /// Source archive path; the file may have been deleted by AutoDelete.
+    pub source_archive: String,
+    /// Whether the source archive still exists at read time; the UI omits the
+    /// "may have been deleted" hint when it does.
+    pub source_exists: bool,
+    /// Unix milliseconds when the extraction completed.
+    pub at_ms: u64,
 }
 
 /// 本地 7-Zip 版本与 GitHub 最新版的对比结果。
@@ -132,7 +148,12 @@ pub enum UnzipStatusDto {
     Failed { message: String },
     Cancelled,
     Ok { path: String },
-    Completed,
+    Completed {
+        /// 本次解压最终落地的顶层路径，供内存中的历史列表即时刷新。
+        destinations: Vec<String>,
+        /// 源包此刻是否仍存在；UI 据此决定是否显示"源文件可能已删除"。
+        source_exists: bool,
+    },
 }
 
 /// The result of deleting one archive.
@@ -144,6 +165,29 @@ pub struct DeleteEventDto {
 
 fn err<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
+}
+
+/// 在系统文件管理器中打开路径：目录直接打开，文件则打开并选中它。
+/// 目标可能被用户删除或改名，不存在时返回错误给 UI，绝不 panic。
+fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Err("路径不存在或已被删除".to_owned());
+    }
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg("-R").arg(path).status();
+    #[cfg(target_os = "windows")]
+    let result = Command::new("explorer").arg(format!("/select,{}", path.display())).status();
+    #[cfg(target_os = "linux")]
+    let result = Command::new("xdg-open")
+        .arg(if path.is_dir() {
+            path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(path).to_path_buf()
+        })
+        .status();
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let result = Command::new("open").arg(path).status();
+    result.map(|_| ()).map_err(err)
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -216,6 +260,26 @@ impl EZip {
         CONFIG.lock().unwrap().clone().into()
     }
 
+    /// 在系统文件管理器中打开历史落地路径；目录直接打开，文件打开并选中。
+    pub async fn open_path(path: String) -> Result<(), String> {
+        open_in_file_manager(Path::new(&path))
+    }
+
+    /// 最近解压历史，最新在前。历史是运行数据，存在 data_dir()/history.json。
+    pub async fn load_history() -> Result<Vec<HistoryEntryDto>, String> {
+        let dir = nsh_core::data_dir().ok_or_else(|| "no app data directory".to_owned())?;
+        Ok(history::load(&dir)
+            .into_iter()
+            .map(|entry| HistoryEntryDto {
+                destination: entry.destination.to_string_lossy().into_owned(),
+                source_archive: entry.source_archive.to_string_lossy().into_owned(),
+                // AutoDelete 在 TSX 侧晚于落库触发，存在性要在读取时判断才准确。
+                source_exists: entry.source_archive.exists(),
+                at_ms: entry.at_ms as u64,
+            })
+            .collect())
+    }
+
     /// 原 `commands.updateConfig`；异步以避免同步模块调用时缺少响应式运行时。
     pub async fn update_config(config: AppConfigDto) -> Result<(), String> {
         let next: config::AppConfig = config.clone().into();
@@ -285,6 +349,8 @@ impl EZip {
         ensure_7z_command()?;
         sevenz::reset_unzip_cancel();
         let app_config = CONFIG.lock().unwrap().clone();
+        // data_dir 只能在引擎线程取（解压线程取到 None）。在这里取好，收到 Completed 时落库。
+        let history_dir = nsh_core::data_dir();
         let target_dir = PathBuf::from(target_dir);
         let archives = archives.into_iter().map(archive_from_dto).collect::<Vec<_>>();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -317,7 +383,19 @@ impl EZip {
                         sevenz::unzip::UnzipedArchiveStatus::Ok(path) => UnzipStatusDto::Ok {
                             path: path.to_string_lossy().into_owned(),
                         },
-                        sevenz::unzip::UnzipedArchiveStatus::Completed => UnzipStatusDto::Completed,
+                        sevenz::unzip::UnzipedArchiveStatus::Completed(destinations, source_exists) => {
+                            // 引擎线程写 history.json；读写失败静默忽略，不影响解压主流程。
+                            if let Some(dir) = &history_dir {
+                                history::append(dir, &path, destinations.clone());
+                            }
+                            UnzipStatusDto::Completed {
+                                destinations: destinations
+                                    .into_iter()
+                                    .map(|path| path.to_string_lossy().into_owned())
+                                    .collect(),
+                                source_exists,
+                            }
+                        }
                     };
                     let _ = on_event
                         .call_async(UnzipEventDto {

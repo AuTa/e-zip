@@ -53,7 +53,10 @@ mount(() => (
             onPress={() => {
                 handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt" } });
                 handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt" } });
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "completed" } });
+                handleUnzipedFile({
+                    archivePath: ARCHIVE,
+                    status: { type: "completed", destinations: [], sourceExists: true },
+                });
             }}
         >
             {"触发解压完成"}

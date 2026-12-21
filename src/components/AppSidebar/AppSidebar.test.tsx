@@ -25,10 +25,11 @@ async function setup(width: number) {
     });
 }
 
-test("展开时显示 header、设置项和 footer 版本", async () => {
+test("展开时显示 header、视图入口和 footer 版本", async () => {
     const app = await setup(900);
     expect(app.texts()).toContain("e-zip");
-    expect(app.texts()).toContain("设置");
+    expect(app.texts()).toContain("解压");
+    expect(app.texts()).toContain("历史");
     expect(app.texts()).toContain("7-Zip 24.09");
     expect(app.layout("id:app-sidebar")?.width).toBe(256);
 });
@@ -38,7 +39,8 @@ test("触发按钮折叠为 icon 模式", async () => {
     await app.press("id:sidebar-trigger");
 
     expect(app.texts()).not.toContain("e-zip");
-    expect(app.texts()).not.toContain("设置");
+    expect(app.texts()).not.toContain("解压");
+    expect(app.texts()).not.toContain("历史");
     expect(app.layout("id:app-sidebar")?.width).toBe(72);
 });
 

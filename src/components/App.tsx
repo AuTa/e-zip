@@ -6,10 +6,12 @@ import { View } from "nsh";
 import { TitleBar } from "nsh/base";
 
 import { colors } from "shadcn-nsh/theme";
+import { currentView } from "../store";
 import { ArchiveContents } from "./ArchiveContents";
 import { AppSidebar, SidebarTrigger } from "./AppSidebar";
 import { ColorSchemeSelector } from "./ColorSchemeSelector";
 import { bootstrapConfig } from "./Config";
+import { HistoryView } from "./HistoryView";
 import { ThemeSelector } from "./ThemeSelector";
 import { UnzipSetting } from "./UnzipSetting";
 
@@ -46,22 +48,27 @@ export function App() {
                         <ColorSchemeSelector />
                     </View>
                 </TitleBar>
-                <View
-                    testID="app-content"
-                    class="grid grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] @5xl:grid-cols-[2fr_auto_3fr] @5xl:grid-rows-[minmax(0,1fr)]"
-                    style={{ flex: 1, minHeight: 0 }}
-                >
-                    <View testID="app-settings" class="min-w-0 min-h-0">
-                        <UnzipSetting />
-                    </View>
+                <If when={currentView() === "unzip"}>
                     <View
-                        testID="app-separator"
-                        class="bg-border shrink-0 self-stretch w-full h-px @5xl:w-px @5xl:h-auto"
-                    />
-                    <View testID="app-archive" class="min-w-0 min-h-0 flex">
-                        <ArchiveContents />
+                        testID="app-content"
+                        class="grid grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] @5xl:grid-cols-[2fr_auto_3fr] @5xl:grid-rows-[minmax(0,1fr)]"
+                        style={{ flex: 1, minHeight: 0 }}
+                    >
+                        <View testID="app-settings" class="min-w-0 min-h-0">
+                            <UnzipSetting />
+                        </View>
+                        <View
+                            testID="app-separator"
+                            class="bg-border shrink-0 self-stretch w-full h-px @5xl:w-px @5xl:h-auto"
+                        />
+                        <View testID="app-archive" class="min-w-0 min-h-0 flex">
+                            <ArchiveContents />
+                        </View>
                     </View>
-                </View>
+                </If>
+                <If when={currentView() === "history"}>
+                    <HistoryView />
+                </If>
             </View>
         </View>
     );

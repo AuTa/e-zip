@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import type { ArchiveContentsDto } from "e-zip-native";
 
 import type { FileStore, FileTree } from "./model";
-import { createFileCount, fileTreeFromDto, firstVolumePath, isNodeUnzipping, markUnzipped, mergeMultiVolume } from "./utils";
+import { createFileCount, fileTreeFromDto, firstVolumePath, formatHistoryTime, isNodeUnzipping, markUnzipped, mergeMultiVolume } from "./utils";
 
 function fileNode(name: string, unziped: boolean): FileTree {
     return {
@@ -133,4 +133,9 @@ test("非分卷结果不改动列表", () => {
         multiVolume: null,
     };
     expect(mergeMultiVolume(stores, result)).toBe(stores);
+});
+
+test("formatHistoryTime 输出固定宽度的本地时间", () => {
+    const atMs = new Date(2026, 0, 2, 3, 4).getTime();
+    expect(formatHistoryTime(atMs)).toBe("2026-01-02 03:04");
 });
