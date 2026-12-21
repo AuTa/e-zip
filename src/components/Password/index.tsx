@@ -52,7 +52,7 @@ export function Password() {
             <Label testID="password-label" class="font-semibold" style={{ flexBasis: "100%" }}>
                 {"密码列表"}
             </Label>
-            <View testID="password-field" style={{ flex: 1, minWidth: 220, position: "relative" }}>
+            <View testID="password-field" style={{ flex: 1, minWidth: 0, position: "relative" }}>
                 <Combobox
                     multiple
                     value={value()}

@@ -78,3 +78,38 @@ test("窄窗口按设置 / 分隔 / 压缩内容三行堆叠", async () => {
     expect(separator.y).toBeLessThan(archive.y);
     expect(Math.abs(settings.x - archive.x)).toBeLessThan(2);
 });
+
+test("窄窗口解压路径与密码列表横向并列", async () => {
+    const app = await setup(900);
+    const dir = app.layout("id:target-dir-row")!;
+    const pw = app.layout("id:password-row")!;
+
+    expect(Math.abs(dir.y - pw.y)).toBeLessThan(2);
+    expect(dir.x).toBeLessThan(pw.x);
+    expect(dir.x + dir.width).toBeLessThanOrEqual(pw.x);
+});
+
+test("宽屏断点处中栏内容不越线，输入框与按钮同行", async () => {
+    const app = await setup(1024);
+    const separator = app.layout("id:app-separator")!;
+    const inner = app.layout("id:unzip-setting")!;
+    const dirField = app.layout("id:target-dir-field")!;
+    const dirPick = app.layout("id:target-dir-pick")!;
+    const pwField = app.layout("id:password-field")!;
+    const pwAdd = app.layout("id:password-add")!;
+
+    expect(inner.x + inner.width).toBeLessThanOrEqual(separator.x + 1);
+    expect(Math.abs(dirField.y - dirPick.y)).toBeLessThan(2);
+    expect(Math.abs(pwField.y - pwAdd.y)).toBeLessThan(2);
+    expect(dirPick.x + dirPick.width).toBeLessThanOrEqual(separator.x);
+    expect(pwAdd.x + pwAdd.width).toBeLessThanOrEqual(separator.x);
+});
+
+test("宽屏解压路径与密码列表上下堆叠", async () => {
+    const app = await setup(1024);
+    const dir = app.layout("id:target-dir-row")!;
+    const pw = app.layout("id:password-row")!;
+
+    expect(Math.abs(dir.x - pw.x)).toBeLessThan(2);
+    expect(dir.y).toBeLessThan(pw.y);
+});

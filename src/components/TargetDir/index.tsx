@@ -41,7 +41,7 @@ export function TargetDir() {
             <Label testID="target-dir-label" class="font-semibold" style={{ flexBasis: "100%" }}>
                 {"解压路径"}
             </Label>
-            <View testID="target-dir-field" style={{ flex: 1, minWidth: 220, position: "relative" }}>
+            <View testID="target-dir-field" style={{ flex: 1, minWidth: 0, position: "relative" }}>
                 <Input
                     ref={(value) => {
                         input = value;

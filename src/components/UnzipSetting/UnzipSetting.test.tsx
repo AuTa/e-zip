@@ -26,11 +26,35 @@ test("中栏保留路径密码和概览详情，三个控制已移出", async ()
     expect(app.texts()).not.toContain("移除全部");
 });
 
-test("概览显示包数、文件数和进度", async () => {
+test("概览显示包数、文件数，进度条悬浮显示百分比", async () => {
     const app = await setup();
-    expect(app.texts()).toContain("进度");
-    expect(app.texts()).toContain("0%");
+    expect(app.texts()).toContain("压缩包");
+    expect(app.texts()).toContain("文件");
     expect(app.count("text:2")).toBeGreaterThan(0);
+    const bar = app.layout("id:unzip-progress")!;
+    expect(app.layout("id:unzip-progress-tip")).toBeNull();
+    await app.hover("id:unzip-progress");
+    await app.wait(50);
+    const tip = app.layout("id:unzip-progress-tip")!;
+    expect(tip).not.toBeNull();
+    expect(tip.y + tip.height).toBeLessThanOrEqual(bar.y);
+    expect(tip.x).toBeGreaterThanOrEqual(bar.x);
+    expect(tip.x + tip.width).toBeLessThanOrEqual(bar.x + bar.width);
+});
+
+test("概览三个卡片单行排列，进度条独立一行", async () => {
+    const app = await setup();
+    const cards = app.layout("id:overview-cards")!;
+    const a = app.layout("id:overview-压缩包")!;
+    const b = app.layout("id:overview-文件")!;
+    const c = app.layout("id:overview-已解压")!;
+    const progress = app.layout("id:unzip-progress")!;
+
+    expect(a.y).toBe(b.y);
+    expect(b.y).toBe(c.y);
+    expect(a.x).toBeLessThan(b.x);
+    expect(b.x).toBeLessThan(c.x);
+    expect(progress.y).toBeGreaterThan(cards.y + cards.height);
 });
 
 test("空闲时当前解压显示空闲", async () => {
@@ -79,10 +103,12 @@ test("文件落盘后详情行显示当前文件名", async () => {
     expect(app.texts()).toContain("当前文件：a.txt");
 });
 
-test("解压完成后进度更新到 100% 并显示已完成", async () => {
+test("解压完成后进度条到 100% 并显示已完成", async () => {
     const app = await setup();
     await app.press("text:触发运行中");
     await app.press("text:触发解压完成");
+    await app.hover("id:unzip-progress");
+    await app.wait(50);
     expect(app.texts()).toContain("100%");
     expect(app.texts()).toContain("已完成");
 });

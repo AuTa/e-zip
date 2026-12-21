@@ -3,9 +3,10 @@
  * 新增全局概览与当前解压详情。状态全部来自 src/store.ts，跟着解压实时变化。
  * 这是工作流面板不是可隐藏的设置，所以不折叠。
  */
-import { Text, View, windowSize } from "nsh";
+import { signal, Text, View, windowSize } from "nsh";
 import { Badge } from "shadcn-nsh/badge";
 import { Label } from "shadcn-nsh/label";
+import { Progress } from "shadcn-nsh/progress";
 import { Separator } from "shadcn-nsh/separator";
 import { colors, controlHeight } from "shadcn-nsh/theme";
 
@@ -20,25 +21,63 @@ import {
 import { Password } from "../Password";
 import { TargetDir } from "../TargetDir";
 
+const progressPercent = () => {
+    const total = files().reduce((sum, file) => sum + file.count.file[0], 0);
+    const done = files().reduce((sum, file) => sum + file.count.file[1], 0);
+    return total === 0 ? 0 : Math.round((done / total) * 100);
+};
+
+/** 进度条兼分割线，百分比浮层跟着鼠标横向移动。 */
+function ProgressDivider() {
+    const hovered = signal(false);
+    const pointerX = signal(0);
+
+    return (
+        <View
+            testID="unzip-progress"
+            style={{ position: "relative", paddingVertical: 4 }}
+            onMouseEnter={() => hovered.set(true)}
+            onMouseLeave={() => hovered.set(false)}
+            onMouseMove={(e) => pointerX.set(e.position.x)}
+        >
+            <Progress value={progressPercent()} accessibilityLabel={`解压进度 ${progressPercent()}%`} />
+            {hovered() && (
+                <View
+                    testID="unzip-progress-tip"
+                    style={{
+                        pointerEvents: "none",
+                        position: "absolute",
+                        bottom: "100%",
+                        left: Math.max(0, pointerX() - 20),
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 4,
+                        backgroundColor: colors.popover,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                    }}
+                >
+                    <Text style={{ fontSize: 12, color: colors.foreground }}>{`${progressPercent()}%`}</Text>
+                </View>
+            )}
+        </View>
+    );
+}
+
 function Overview() {
     const archives = () => files().length;
     const total = () => files().reduce((sum, file) => sum + file.count.file[0], 0);
     const done = () => files().reduce((sum, file) => sum + file.count.file[1], 0);
-    const percent = () => {
-        const all = total();
-        return all === 0 ? 0 : Math.round((done() / all) * 100);
-    };
 
     const cells = () => [
         { label: "压缩包", value: `${archives()}` },
         { label: "文件", value: `${total()}` },
         { label: "已解压", value: `${done()}` },
-        { label: "进度", value: `${percent()}%` },
     ];
 
     return (
         <View testID="unzip-overview" style={{ gap: 8 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <View testID="overview-cards" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 <Each of={cells()}>
                     {(cell) => (
                         <View
@@ -138,7 +177,7 @@ export function UnzipSetting() {
                 alignItems: "stretch",
                 justifyContent: "flex-start",
                 maxWidth: "100%",
-                minWidth: 320,
+                minWidth: 0,
                 gap: 8,
                 padding: 8,
             }}
@@ -153,11 +192,23 @@ export function UnzipSetting() {
                 <Label class="font-semibold">{"解压概览"}</Label>
             </View>
             <Overview />
-            <Separator />
+            <ProgressDivider />
             <CurrentUnzip />
             <Separator />
-            <TargetDir />
-            <Password />
+            <View
+                testID="unzip-fields"
+                style={{
+                    flexDirection: wide() ? "column" : "row",
+                    gap: 8,
+                }}
+            >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                    <TargetDir />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                    <Password />
+                </View>
+            </View>
         </View>
     );
 }
