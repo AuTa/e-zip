@@ -53,4 +53,4 @@ TSX 侧把整组分卷当作一个条目：展示路径取 `volumes[0]`，匹配
 
 ## 删除
 
-`sevenz/delete.rs` 先调用 `trash::delete`，失败时回退到 `fs::remove_file`。TSX 侧有两种模式：`Manual` 由用户点击删除已解压包，`Auto` 通过 `effect` 监听 `recentlyUnzipedPath`，新包完成后自动删除（`ArchiveButtons/DeleteUnzipedArchiveButton.tsx:35`）。
+`sevenz/delete.rs` 先调用 `trash::delete`，失败时回退到 `fs::remove_file`。TSX 侧有两种模式：`Manual` 由用户点击删除已解压包，`Auto` 通过 `effect` 监听 `recentlyUnzipedPath`，新包完成后自动删除（`ArchiveButtons/DeleteUnzipedArchiveButton.tsx:35`）。Auto/Manual 开关是纯 UI 状态，存 Storage 的 `e-zip-ui`，不进 config.toml（见 `config-and-theme.md`）。

@@ -12,6 +12,24 @@ TSX 改动走 hot reload，但**窗口属性和 Rust 改动不会随热更新生
 
 TSX 侧没有 `isDebug` / `isDev` API（只有 `debug(...)` 输出到控制台）。要模拟 debug 分支，用 Rust 的 `cfg!(debug_assertions)`，再由 DTO 把状态传给 UI。
 
+## 入口顶层 await
+
+`App.tsx` 可以顶层 `await`：入口先 `await initSavedSettings()` 再 `mount()`，首帧就是 Storage 里保存的界面设置，不闪默认值。`Storage.getItem` 虽是 Promise，但顶层 await 会在任何 UI 绘制前完成，不用靠组件内的异步 effect 回填——那条路首帧必然是默认主题，用户会看到"闪一下"。顶层 await 期间用户无法操作，不需要 `appearanceTouchedByUser` 之类的竞态守卫。
+
+## data_dir 与配置加载
+
+`nsh` 的 Rust 侧有两个 `data_dir()`，调用时机不同、后果不同：
+
+- `use nsh_core::prelude::*` 带进来的 ambient `data_dir()` 依赖 reactive runtime，只能在响应式运行时内调用；在 runtime 外（如 mount 前的同步 native 调用）触发会 panic。
+- `nsh_core::data_dir()` 是 app_dirs 版本，返回应用数据目录，不依赖 reactive runtime，可在 native module call 里安全使用。
+
+踩过的坑：曾经为了在 mount 前同步读配置，给 `EZip` 加了同步 getter `saved_theme()` / `saved_color_scheme()`，直接访问 `CONFIG: LazyLock<Mutex<AppConfig>>`。`CONFIG` 初始化时用了 ambient `data_dir()`，在 runtime 外 panic，把 `LazyLock` 永久 poison，之后所有配置访问都报 `LazyLock instance has previously been poisoned`。解法是把 `CONFIG` 初始化里的 `data_dir()` 换成 `nsh_core::data_dir()`。
+
+**本项目保留 `nsh_core::data_dir()`**：前端要通过 `EZip.initConfig()` 读密码列表和 `target_dir`（解压时用），`CONFIG` 的初始化必须对调用时机无依赖。虽然现在外观走 Storage、`CONFIG` 只在异步 `initConfig()` 里访问，仍用 app_dirs 版本，避免将来某条路径在 runtime 外触发初始化再次毒化 `LazyLock`。
+
+- 同步模块函数只能返回 string 等基础值，不能返回 DTO（构造 JS 对象需要响应式运行时）。完整配置只能走异步 `EZip.initConfig()`。
+- "保留 app_dirs 版本"不是为了绕过 async，而是为了初始化不依赖 reactive runtime。配置读写仍要经 `EZip` 的 async 方法跨 native 边界，TSX 侧没有同步读文件的能力；app_dirs 版本只是拿到目录路径更稳。
+
 ## nsh.json
 
 `nsh.json` 定义应用身份、入口、locales、依赖，以及**第一窗口的启动默认值**。第一窗口的窗口属性从这里取，`<Window>` 上传的属性会覆盖它，本项目两者都写了：
@@ -26,6 +44,14 @@ TSX 侧没有 `isDebug` / `isDev` API（只有 `debug(...)` 输出到控制台�
 ```tsx
 <Window id="main" title="e-zip" titleBar={{ style: "hidden" }} transparent ...>
 ```
+
+**窗口尺寸相关的 options 必须写在 nsh.json 的 `window` 里**，包括 `defaultSize`、`minSize`、`restoreBounds`——文档明确这些"applied before its first frame"。若只写在 `<Window>` 上，首帧会先用宿主默认尺寸渲染，`restoreBounds` 到运行时才恢复。`<Window>` 自己的 options 会覆盖 nsh.json 的同名项，所以尺寸只在一处配置，不要在两边都写，避免运行时二次恢复。
+
+**响应式布局用 Tailwind 断点 / 容器查询 class，不用 `windowSize()` 做 JS 判断**。两者都由布局引擎计算、首帧就对；`windowSize()` 是 primary window 的 content size 的响应式 accessor，首帧可能还没跟上 `restoreBounds` 恢复的尺寸，导致"小窗口先按大窗口布局画、过一会才切回来"。
+
+- 窗口断点（`sm:`/`md:`/`lg:`/`max-md:` 等，`md`=768、`lg`=1024）比较的是整个窗口/表面宽度，适合边栏自动折叠这类跟窗口走的判断。
+- 容器查询（`@container` + `@sm:`/`@5xl:` 等，`@3xl`=768、`@5xl`=1024，见 [Tailwind 文档](https://nsh.dev/zh-CN/docs/tailwind/#container-queries)）比较最近祖先 `@container` 的内容区宽度，适合分栏里宽度取决于容器而非窗口的组件。本项目把 `app-root`（窗口根）标为 `@container`，三列/三行切换、分隔线方向、字段横排/竖排都用 `@5xl:`，读的是窗口宽度，保持"窗口 ≥ 1024 切三列"的语义。注意容器要标在窗口根而非主区：若标在 `app-main`，`@5xl` 读的是主区宽度（窗口 − 边栏），窗口 1024 时主区只有 768，`@5xl` 不匹配，三列布局会消失。容器宽度需来自外部，不要由内容决定。容器宽度变化 NSH 在同一帧重新解析类名并重排，不会有一帧显示旧样式。
+- 主题动态值（如 `controlHeight.md`）可在 class 里用任意值插值。`windowSize()` 只留给必须读数值的场景。
 
 依赖声明里本地 Rust crate 用 `path`，外部 nshm 用 `github` + `version`：
 
@@ -66,6 +92,7 @@ TSX 侧没有 `isDebug` / `isDev` API（只有 `debug(...)` 输出到控制台�
 - **图标按钮的内联图标**：项目没有 `lucide` 依赖，`shadcn-nsh` 也只导出图标类型不导出具体图标。用 `IconButton` 时把 lucide 的路径写成 `IconNode` 常量内联，不从 `lucide` 导入。
 - **绝对定位的按钮要垂直居中**：容器用 `top: 0; bottom: 0` 加 `alignItems: "center"`，别用固定 `top` 值——字段变高后按钮会偏上。
 - **布局跳动**：按钮比文字高时，按钮出现会撑高整行让文字上浮。给版本行固定 `height: controlHeight.sm` 并 `alignItems: "center"`。
+- **shadcn `Separator` 的几何写在 `style`，断点 class 覆盖不了**：`separatorLook()` 把横/竖的宽高放进 `style`，而 `View` 上 `style` 优先于 `class`，所以 `lg:w-px` 之类的断点类改不动方向。要按断点切换分隔线方向，别用 `Separator` 组件，改用普通 `View` + `bg-border` + `w-full h-px @5xl:w-px @5xl:h-auto` 自绘。
 
 ## Combobox 高亮与宽度（shadcn-nsh 0.22.0）
 

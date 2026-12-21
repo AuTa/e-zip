@@ -14,7 +14,7 @@ e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有�
 | `dialog.open({ directory: true })` | `pick_paths(OpenDialog::folders())` |
 | Solid Context Provider | 模块级 `signal` |
 | `createStore` + `produce` 就地更新 | signal + 不可变 `patchFile` |
-| `createMediaQuery` | `windowSize()` |
+| `createMediaQuery` | Tailwind 断点 / 容器查询 class（早期用 `windowSize()`，现已弃用，见 `nsh-base.md`） |
 
 `lib.rs:178` 的注释集中记录了这个映射。`emit`/`listen` 换成回调后，订阅的生命周期由原生侧管理，UI 不再需要手动取消监听。
 
