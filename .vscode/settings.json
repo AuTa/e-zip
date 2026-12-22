@@ -1,0 +1,8 @@
+{
+  // 用 VS Code 自带的 TypeScript 格式化工具，保留 formatOnSave；
+  // 只覆盖默认去分号行为，让本项目 TSX 格式化后行尾 ; 保留。
+  "typescript.format.semicolons": "insert",
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "vscode.typescript-language-features"
+  }
+}
