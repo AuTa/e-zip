@@ -4,7 +4,10 @@
  */
 import type { ArchiveContentsDto, ArchiveDto, FileTreeNodeDto, FsNodeDto } from "e-zip-native";
 
-import type { FileCounter, FileStore, FileTree } from "./model";
+import type { ArchiveStore, ArchiveTree, UnzipTick } from "./model";
+
+/** 一类计数（目录或文件）：dir/file 各自的数值。 */
+export type CountPair = { dir: number; file: number; };
 
 export function norm(value: string): string {
     return value.normalize("NFC");
@@ -43,105 +46,117 @@ export function nodeIsDir(node: FsNodeDto): boolean {
     return node.type === "none" || node.type === "dir";
 }
 
-export function nodePath(contents: FileTree, prefix?: string): string {
+export function nodePath(contents: ArchiveTree, prefix?: string): string {
     const name = nodeName(contents.value);
     return prefix ? `${prefix}/${name}` : name;
 }
 
 /**
- * 文件树节点是否正处于解压中：解压进行中（Running）、该节点已被 watcher 创建（unziped）、
+ * 文件树节点是否正处于解压中：解压进行中（Running）、该节点已落盘（done）、
  * 且节点名与当前 unzippingFile 匹配。用于给「正在解压的文件」显示进行中颜色，与已解压完成
- * （violet）区分。名字按 NFC 归一化比较，和 markUnzipped 的路径匹配一致。
+ * （violet）区分。名字按 NFC 归一化比较。
  */
 export function isNodeUnzipping(
-    node: FileTree,
+    node: ArchiveTree,
     unzippingFile: string,
     running: boolean,
+    done: boolean,
 ): boolean {
-    if (!running || !unzippingFile || !node.unziped) return false;
+    if (!running || !unzippingFile || !done) return false;
     if (node.value.type === "none") return false;
     return norm(node.value.name) === norm(unzippingFile);
 }
 
-function dtoToTree(node: FileTreeNodeDto): FileTree {
+/** 把落盘路径归一化成以 / 分隔、NFC 的相对路径，便于和节点路径比较。 */
+export function normalizeTickPath(path: string): string {
+    return norm(path.split(/[\\/]/).filter(Boolean).join("/"));
+}
+
+/** 节点在压缩包内的相对路径（none 哨兵根不贡献路径段），用 / 分隔、NFC 归一化。 */
+export function nodeTickPath(node: ArchiveTree, parent: string): string {
+    if (node.value.type === "none") return parent;
+    const name = norm(nodeName(node.value));
+    return parent ? `${parent}/${name}` : name;
+}
+
+/** tick 是否属于该压缩包（兼容分卷路径）。 */
+export function tickBelongsTo(tick: UnzipTick, archive: ArchiveStore): boolean {
+    return tick.archivePath === archive.path || (archive.multiVolume?.volumes.includes(tick.archivePath) ?? false);
+}
+
+/** 某压缩包已落盘的路径集合，按路径去重。 */
+export function doneTickPaths(ticks: readonly UnzipTick[], archive: ArchiveStore): Set<string> {
+    const set = new Set<string>();
+    for (const tick of ticks) {
+        if (tickBelongsTo(tick, archive)) set.add(normalizeTickPath(tick.path));
+    }
+    return set;
+}
+
+/** 当前文件：该包最后一条落盘事件路径的末段，从 tick 派生，不另存副本。 */
+export function currentUnzipFile(ticks: readonly UnzipTick[], archive: ArchiveStore): string {
+    for (let i = ticks.length - 1; i >= 0; i--) {
+        const tick = ticks[i]!;
+        if (tickBelongsTo(tick, archive)) return normalizeTickPath(tick.path).split("/").pop() ?? "";
+    }
+    return '';
+}
+
+function dtoToArchiveTree(node: FileTreeNodeDto): ArchiveTree {
     return {
         value: node.value,
-        children: node.children.map(dtoToTree),
-        unziped: false,
+        children: node.children.map(dtoToArchiveTree),
     };
 }
 
-export function fileTreeFromDto(nodes: FileTreeNodeDto[]): FileTree {
+export function archiveTreeFromDto(nodes: FileTreeNodeDto[]): ArchiveTree {
     return {
         value: { type: "none" },
-        children: nodes.map(dtoToTree),
-        unziped: false,
+        children: nodes.map(dtoToArchiveTree),
     };
 }
 
-export function createFileCount(): FileCounter {
-    return { dir: [0, 0], file: [0, 0] };
+export function emptyCount(): CountPair {
+    return { dir: 0, file: 0 };
 }
 
-export function countTree(file: FileStore): FileCounter {
-    const count = createFileCount();
-    if (!file.hasRootDir) count.dir[0] += 1;
-    const walk = (node: FileTree) => {
-        if (node.value.type === "dir") count.dir[0] += 1;
-        if (node.value.type === "file") count.file[0] += 1;
-        if (node.unziped) {
-            if (node.value.type === "dir" || node.value.type === "none") count.dir[1] += 1;
-            if (node.value.type === "file") count.file[1] += 1;
-        }
+/** 列目录时确定的总数，解压过程中不变。 */
+export function countTotal(contents: ArchiveTree, hasRootDir: boolean): CountPair {
+    const total = emptyCount();
+    if (!hasRootDir) total.dir += 1;
+    const walk = (node: ArchiveTree) => {
+        if (node.value.type === "dir") total.dir += 1;
+        if (node.value.type === "file") total.file += 1;
         node.children.forEach(walk);
     };
-    file.contents.children.forEach(walk);
-    if (!file.hasRootDir && file.contents.unziped) count.dir[1] += 1;
-    return count;
+    contents.children.forEach(walk);
+    return total;
 }
 
-export function isUnzipCompleted(file: FileStore): boolean {
-    const { dir, file: files } = file.count;
-    return (dir[1] > 0 || files[1] > 0) && dir[0] === dir[1] && files[0] === files[1];
-}
-
-/**
- * 不可变地标记已解压节点：沿路径复制节点，返回新树和刚标记的名字。
- * 这样状态更新可以只重建树对象，不需要给 Accordion 换 key（换 key 会丢失展开状态）。
- */
-export function markUnzipped(
-    tree: FileTree,
-    parts: string[],
-): { tree: FileTree; name: string | null } {
-    if (parts.length === 0) return { tree, name: null };
-    const wanted = norm(parts[0]);
-    const index = tree.children.findIndex((child) => {
-        if (child.value.type === "none") return true;
-        return "name" in child.value && norm(child.value.name) === wanted;
-    });
-    if (index < 0) return { tree, name: null };
-    const node = tree.children[index];
-    const replace = (children: FileTree[]): FileTree => ({ ...tree, children });
-
-    if (parts.length === 1) {
-        if (node.unziped) return { tree, name: null };
-        const children = tree.children.slice();
-        children[index] = { ...node, unziped: true };
-        return { tree: replace(children), name: parts[0] };
+/** 某压缩包的已解压数，直接从落盘事件派生：按路径去重，文件夹进 dir、文件进 file。 */
+export function countDoneTicks(ticks: readonly UnzipTick[], archive: ArchiveStore): CountPair {
+    const done = emptyCount();
+    const seen = new Map<string, boolean>();
+    for (const tick of ticks) {
+        if (!tickBelongsTo(tick, archive)) continue;
+        seen.set(normalizeTickPath(tick.path), tick.isDir);
     }
-
-    const marked = markUnzipped(node, parts.slice(1));
-    if (!marked.name) return { tree, name: null };
-    const children = tree.children.slice();
-    children[index] = marked.tree;
-    return { tree: replace(children), name: marked.name };
+    for (const isDir of seen.values()) {
+        if (isDir) done.dir += 1;
+        else done.file += 1;
+    }
+    return done;
 }
 
-export function toArchiveDto(file: FileStore): ArchiveDto {
+export function isUnzipCompleted(total: CountPair, done: CountPair): boolean {
+    return (done.dir > 0 || done.file > 0) && total.dir === done.dir && total.file === done.file;
+}
+
+export function toArchiveDto(archive: ArchiveStore): ArchiveDto {
     return {
-        path: file.path,
-        password: file.password || null,
-        codepage: file.codepage,
+        path: archive.path,
+        password: archive.password || null,
+        codepage: archive.codepage,
     };
 }
 
@@ -168,15 +183,15 @@ export function firstVolumePath(path: string): string | null {
  * 只保留第 1 卷这一个条目；否则原样返回。返回新数组，不改入参。
  */
 export function mergeMultiVolume(
-    stores: FileStore[],
+    stores: ArchiveStore[],
     data: ArchiveContentsDto,
-): FileStore[] {
+): ArchiveStore[] {
     if (!data.multiVolume) return stores;
     const first = data.multiVolume.volumes[0];
     const actual = data.multiVolume.actualPath;
-    const firstExists = stores.some((file) => file.path === first);
+    const firstExists = stores.some((archive) => archive.path === first);
     if (firstExists && actual !== first) {
-        return stores.filter((file) => file.path !== actual);
+        return stores.filter((archive) => archive.path !== actual);
     }
     return stores;
 }

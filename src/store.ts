@@ -1,40 +1,75 @@
 /**
- * 解压工作流的状态层：压缩包列表、展开状态、解压事件处理。
+ * 解压工作流的状态层：压缩包列表、解压事件流、事件处理。
  * 从 ArchiveContents 抽出，供中栏（控制/概览/详情）和右栏（文件树）共享同一份状态。
  * 独立于视图组件，历史 page 替换整个主区时状态不中断。
+ *
+ * store 只放两类东西：
+ * - 必须跨组件共享的数据源：archives（不变内容）、archiveStates（解压状态）、unzipHistory、currentView、clock。
+ * - 原生回调的唯一分发点 unzipTicks()：只记录原始事件，不做任何统计。
+ * 各组件自己订阅它派生自己需要的统计：概览数文件、Contents 增量派生单包计数与高亮。
+ * 这样 store 里没有"派生统计"signal，统计归各组件。
  */
-import { signal } from "nsh";
-import {
-    EZip,
-    type ArchiveContentsDto,
-    type HistoryEntryDto,
-    type UnzipEventDto,
-} from "e-zip-native";
+import { signal } from 'nsh';
+import { EZip, type ArchiveContentsDto, type HistoryEntryDto, type UnzipEventDto } from 'e-zip-native';
 
-import { type FileStore } from "./model";
+import { type ArchiveStore, type UnzipState, type UnzipTick } from './model';
+export type { UnzipTick } from './model';
 import {
-    countTree,
-    createFileCount,
-    fileTreeFromDto,
+    countDoneTicks,
+    countTotal,
+    archiveTreeFromDto,
     fileUrlToPath,
     firstVolumePath,
     isUnzipCompleted,
-    markUnzipped,
     mergeMultiVolume,
     toArchiveDto,
-} from "./utils";
-import { passwordInput } from "./components/Password";
+} from './utils';
+import { passwordInput } from './components/Password';
 
-export const files = signal<FileStore[]>([]);
-export const expanded = signal<string[]>([]);
+/** 不变内容：压缩包元信息与目录树。 */
+export const archives = signal<ArchiveStore[]>([]);
+
+/** 解压状态，按压缩包 id 索引。 */
+export const archiveStates = signal<Record<number, UnzipState>>({});
+
+/** 原生回调的唯一分发点：只记录原始落盘事件，不做统计。各组件订阅它派生自己的计数。 */
+export const unzipTicks = signal<UnzipTick[]>([]);
+export function pushUnzipTick(tick: UnzipTick): void {
+    unzipTicks.update((ticks: UnzipTick[]) => [...ticks, tick]);
+}
+
+/** 清掉某个包（含分卷全部路径）的落盘事件，移除或刷新时调用，避免旧 tick 残留到新包。 */
+function clearTicksFor(archive: ArchiveStore) {
+    const paths = new Set([archive.path, ...(archive.multiVolume?.volumes ?? [])]);
+    const current = unzipTicks();
+    const next = current.filter((tick) => !paths.has(tick.archivePath));
+    if (next.length !== current.length) unzipTicks.set(next);
+}
+
+export function createUnzipState(): UnzipState {
+    return {
+        unzipStatus: null,
+        unzipError: '',
+        unzipStartedAt: 0,
+        unzipFinishedAt: 0,
+    };
+}
+
+/** 读取单个压缩包的解压状态；缺省时返回新对象，不写回 signal。 */
+export const stateOf = (id: number): UnzipState => archiveStates()[id] ?? createUnzipState();
+
+/** 写入单个压缩包的解压状态。 */
+function patchState(id: number, patch: (state: UnzipState) => UnzipState) {
+    archiveStates.update((current) => ({ ...current, [id]: patch(current[id] ?? createUnzipState()) }));
+}
+
 export const unzipedPaths = signal<(string | string[])[]>([]);
-export const recentlyUnzipedPath = signal<string | string[]>("");
+export const recentlyUnzipedPath = signal<string | string[]>('');
 /** 最近解压历史，最新在前；来源是 Rust 侧 data_dir()/history.json。 */
 export const unzipHistory = signal<HistoryEntryDto[]>([]);
-export const dropActive = signal(false);
 /** 主区当前视图：解压工作流或最近解压历史。 */
-export type MainView = "unzip" | "history";
-export const currentView = signal<MainView>("unzip");
+export type MainView = 'unzip' | 'history';
+export const currentView = signal<MainView>('unzip');
 export const MAX_HISTORY = 100;
 
 /** 启动时拉取历史；读不到数据时保留内存里已有的历史，不把列表清空。 */
@@ -64,20 +99,20 @@ export function appendUnzipHistory(destination: string, sourceArchive: string, s
 export const clock = signal(Date.now());
 setInterval(() => clock.set(Date.now()), 1000);
 
-export function elapsedSeconds(file: FileStore): number {
-    if (file.unzipStartedAt === 0) return 0;
-    const end = file.unzipFinishedAt || clock();
-    return Math.max(0, Math.floor((end - file.unzipStartedAt) / 1000));
+export function elapsedSeconds(state: UnzipState): number {
+    if (state.unzipStartedAt === 0) return 0;
+    const end = state.unzipFinishedAt || clock();
+    return Math.max(0, Math.floor((end - state.unzipStartedAt) / 1000));
 }
 
 let nextId = 0;
 
-// 原 produce(setFiles, ...) 就地更新；这里替换数组元素，让读取 item() 的视图重绘。
-export function patchFile(id: number, patch: (file: FileStore) => FileStore) {
-    files.set(files().map((file) => (file.id === id ? patch(file) : file)));
+/** 列目录时写入不变内容：替换数组元素，让读取 archives() 的视图重绘。 */
+export function patchArchive(id: number, patch: (archive: ArchiveStore) => ArchiveStore) {
+    archives.update((current) => current.map((archive) => (archive.id === id ? patch(archive) : archive)));
 }
 
-export function newFileStore(path: string): FileStore {
+export function newArchiveStore(path: string): ArchiveStore {
     return {
         id: nextId++,
         path,
@@ -85,54 +120,44 @@ export function newFileStore(path: string): FileStore {
         codepage: null,
         multiVolume: null,
         hasRootDir: false,
-        contents: fileTreeFromDto([]),
-        count: createFileCount(),
-        unzippingFile: "",
-        unzipStatus: null,
-        unzipError: "",
-        unzipStartedAt: 0,
-        unzipFinishedAt: 0,
+        contents: archiveTreeFromDto([]),
     };
 }
 
-export function fileName(file: FileStore): string {
-    return file.path.split(/[\\/]/).pop() ?? file.path;
+export function archiveName(archive: ArchiveStore): string {
+    return archive.path.split(/[\\/]/).pop() ?? archive.path;
 }
 
-export function fileRunning(file: FileStore): boolean {
-    return file.unzipStatus === "Running" || file.unzipStatus === "Testing";
+export function fileRunning(state: UnzipState): boolean {
+    return state.unzipStatus === 'Running' || state.unzipStatus === 'Testing';
 }
 
-/** 状态文字：进行中的三档按阶段切换，终态直接给结果。 */
-export function runningLabel(file: FileStore): string {
-    if (file.unzipStatus === "Testing") return "校验中";
-    if (file.unzipStatus === "Failed") return "解压失败";
-    if (file.unzipStatus === "Cancelled") return "已取消";
-    if (file.unzipStatus === "Completed") return "已完成";
-    if (file.unzippingFile) return "解压中";
-    return "展开中";
+/** 状态文字：进行中的三档按阶段切换，终态直接给结果。currentFile 从 tick 派生。 */
+export function runningLabel(state: UnzipState, currentFile: string): string {
+    if (state.unzipStatus === 'Testing') return '校验中';
+    if (state.unzipStatus === 'Failed') return '解压失败';
+    if (state.unzipStatus === 'Cancelled') return '已取消';
+    if (state.unzipStatus === 'Completed') return '已完成';
+    if (currentFile) return '解压中';
+    return '展开中';
 }
 
-export function fileComplete(file: FileStore): boolean {
-    return isUnzipCompleted(file);
+export function archiveComplete(archive: ArchiveStore, ticks: readonly UnzipTick[]): boolean {
+    return isUnzipCompleted(countTotal(archive.contents, archive.hasRootDir), countDoneTicks(ticks, archive));
 }
 
 function applyContents(id: number, data: ArchiveContentsDto) {
     const path = data.multiVolume?.volumes[0] ?? data.path;
-    patchFile(id, (file) => {
-        const next: FileStore = {
-            ...file,
-            path,
-            password: data.password,
-            codepage: data.codepage,
-            multiVolume: data.multiVolume,
-            hasRootDir: data.hasRootDir,
-            contents: fileTreeFromDto(data.contents),
-        };
-        next.count = countTree(next);
-        return next;
-    });
-    expanded.set([...new Set([...expanded(), `item-${id}`])]);
+    const tree = archiveTreeFromDto(data.contents);
+    patchArchive(id, (archive) => ({
+        ...archive,
+        path,
+        password: data.password,
+        codepage: data.codepage,
+        multiVolume: data.multiVolume,
+        hasRootDir: data.hasRootDir,
+        contents: tree,
+    }));
 }
 
 /**
@@ -141,40 +166,38 @@ function applyContents(id: number, data: ArchiveContentsDto) {
  * 只保留第 1 卷这一个条目；否则把当前卷作为第 1 卷条目的载体（applyContents 会改 path）。
  */
 export function applyListResult(data: ArchiveContentsDto) {
-    const merged = mergeMultiVolume(files(), data);
-    if (merged !== files()) files.set(merged);
+    const merged = mergeMultiVolume(archives(), data);
+    if (merged !== archives()) archives.set(merged);
 
-    const match = files().find(
-        (file) =>
-            file.path === data.path ||
-            file.path === data.multiVolume?.actualPath ||
-            data.multiVolume?.volumes.includes(file.path),
+    const match = archives().find(
+        (archive) => archive.path === data.path || archive.path === data.multiVolume?.actualPath || data.multiVolume?.volumes.includes(archive.path),
     );
     if (match) {
         applyContents(match.id, data);
         return;
     }
-    if (files().length === 1) applyContents(files()[0].id, data);
+    if (archives().length === 1) applyContents(archives()[0].id, data);
 }
 
 /** 供测试/外部数据直接写入压缩包内容，不依赖原生回调。 */
 export function applyArchiveContents(path: string, data: ArchiveContentsDto) {
-    let file = files().find((item) => item.path === path);
-    if (!file) {
-        file = newFileStore(path);
-        files.set([...files(), file]);
+    const found = archives().find((item) => item.path === path);
+    const archive: ArchiveStore = found ?? newArchiveStore(path);
+    if (!found) {
+        archives.update((current) => [...current, archive]);
+        archiveStates.update((current) => ({ ...current, [archive.id]: createUnzipState() }));
     }
-    applyContents(file.id, data);
+    applyContents(archive.id, data);
 }
 
-async function listArchives(stores: FileStore[]) {
+async function listArchives(stores: ArchiveStore[]) {
     if (stores.length === 0) return;
     await EZip.showArchivesContents(
-        stores.map((file) => file.path),
+        stores.map((archive) => archive.path),
         passwordInput(),
         (event) => {
             const result = event.result;
-            if (result.status !== "ok") return;
+            if (result.status !== 'ok') return;
             applyListResult(result.data);
         },
     );
@@ -183,133 +206,124 @@ async function listArchives(stores: FileStore[]) {
 export function addPaths(paths: string[]) {
     // 按第 1 卷去重：同组分卷已存在于列表时，不再创建独立条目（否则会先闪一下再被合并删掉），
     // 只把当前卷交给列目录去更新已有条目。
-    const existing = new Set(files().map((file) => file.path));
-    const fresh: FileStore[] = [];
-    const relist: FileStore[] = [];
+    const existing = new Set(archives().map((archive) => archive.path));
+    const fresh: ArchiveStore[] = [];
+    const relist: ArchiveStore[] = [];
     for (const path of paths) {
         if (!path) continue;
         const key = firstVolumePath(path) ?? path;
         if (existing.has(key)) {
-            const group = files().find((file) => file.path === key);
+            const group = archives().find((archive) => archive.path === key);
             if (group) relist.push(group);
             continue;
         }
         existing.add(key);
-        const file = newFileStore(path);
-        fresh.push(file);
+        fresh.push(newArchiveStore(path));
     }
-    if (fresh.length > 0) files.set([...files(), ...fresh]);
+    if (fresh.length > 0) {
+        archives.update((current) => [...current, ...fresh]);
+        archiveStates.update((current) => {
+            const next = { ...current };
+            for (const archive of fresh) next[archive.id] = createUnzipState();
+            return next;
+        });
+    }
     void listArchives([...fresh, ...relist]);
 }
 
 export function removeArchive(path: string) {
-    const removed = files().find(
-        (file) => file.path === path || file.multiVolume?.volumes.includes(path),
-    );
-    files.set(
-        files().filter(
-            (file) => file.path !== path && !file.multiVolume?.volumes.includes(path),
-        ),
-    );
+    const removed = archives().find((archive) => archive.path === path || archive.multiVolume?.volumes.includes(path));
+    archives.update((current) => current.filter((archive) => archive.path !== path && !archive.multiVolume?.volumes.includes(path)));
     if (removed) {
-        expanded.set(expanded().filter((item) => item !== `item-${removed.id}`));
+        archiveStates.update((current) => {
+            const next = { ...current };
+            delete next[removed.id];
+            return next;
+        });
         const paths = removed.multiVolume?.volumes ?? removed.path;
         unzipedPaths.set(unzipedPaths().filter((item) => item !== paths));
-        if (recentlyUnzipedPath() === paths) recentlyUnzipedPath.set("");
+        if (recentlyUnzipedPath() === paths) recentlyUnzipedPath.set('');
+        clearTicksFor(removed);
     }
 }
 
-export async function refreshArchive(file: FileStore) {
-    patchFile(file.id, (current) => {
-        const next: FileStore = {
-            ...current,
-            contents: fileTreeFromDto([]),
-            count: createFileCount(),
-            unzippingFile: "",
-            unzipStatus: null,
-            unzipError: "",
-            unzipStartedAt: 0,
-            unzipFinishedAt: 0,
-        };
-        return next;
+export async function refreshArchive(archive: ArchiveStore) {
+    patchArchive(archive.id, (current) => ({
+        ...current,
+        contents: archiveTreeFromDto([]),
+    }));
+    patchState(archive.id, () => createUnzipState());
+    clearTicksFor(archive);
+    await EZip.refreshArchiveContents(toArchiveDto(archive), passwordInput(), (event) => {
+        if (event.result.status !== 'ok') return;
+        applyContents(archive.id, event.result.data);
     });
-    await EZip.refreshArchiveContents(
-        toArchiveDto(file),
-        passwordInput(),
-        (event) => {
-            if (event.result.status !== "ok") return;
-            applyContents(file.id, event.result.data);
-        },
-    );
 }
 
 // 原 unzip event 监听：Running 更新状态，Ok(path) 标记文件树节点，Completed 检查是否全解压完成。
 export function handleUnzipedFile(event: UnzipEventDto) {
     const status = event.status;
-    const match = files().find(
-        (file) =>
-            file.path === event.archivePath ||
-            file.multiVolume?.volumes.includes(event.archivePath),
-    );
+    const match = archives().find((archive) => archive.path === event.archivePath || archive.multiVolume?.volumes.includes(event.archivePath));
     if (!match) return;
 
-    if (status.type === "running") {
-        patchFile(match.id, (file) => ({
-            ...file,
-            unzipStatus: "Running",
-            unzipError: "",
-            unzipStartedAt: file.unzipStartedAt || Date.now(),
+    if (status.type === 'running') {
+        patchState(match.id, (state) => ({
+            ...state,
+            unzipStatus: 'Running',
+            unzipError: '',
+            unzipStartedAt: state.unzipStartedAt || Date.now(),
             unzipFinishedAt: 0,
         }));
         return;
     }
 
-    if (status.type === "testing") {
-        patchFile(match.id, (file) => ({ ...file, unzipStatus: "Testing", unzipError: "" }));
+    if (status.type === 'testing') {
+        patchState(match.id, (state) => ({ ...state, unzipStatus: 'Testing', unzipError: '' }));
         return;
     }
 
-    if (status.type === "failed") {
-        patchFile(match.id, (file) => ({
-            ...file,
-            unzipStatus: "Failed",
+    if (status.type === 'failed') {
+        patchState(match.id, (state) => ({
+            ...state,
+            unzipStatus: 'Failed',
             unzipError: status.message,
             unzipFinishedAt: Date.now(),
         }));
         return;
     }
 
-    if (status.type === "cancelled") {
-        patchFile(match.id, (file) => ({ ...file, unzipStatus: "Cancelled", unzipFinishedAt: Date.now() }));
+    if (status.type === 'cancelled') {
+        patchState(match.id, (state) => ({
+            ...state,
+            unzipStatus: 'Cancelled',
+            unzipFinishedAt: Date.now(),
+        }));
         return;
     }
 
-    if (status.type === "ok") {
-        patchFile(match.id, (file) => {
-            const marked = markUnzipped(file.contents, status.path.split(/[\\/]/).filter(Boolean));
-            const next: FileStore = {
-                ...file,
-                contents: marked.tree,
-                unzippingFile: marked.name ?? file.unzippingFile,
-                // 第一个文件落盘即离开校验阶段，标题行不再显示"校验中"。
-                unzipStatus: "Running",
-            };
-            next.count = countTree(next);
-            return next;
-        });
+    if (status.type === 'ok') {
+        // 落盘事实只写进 unzipTicks 这一条流；当前文件、高亮、计数、概览都由组件从它派生。
+        // 文件树保持列目录时的不变内容，不写回 archives，也不在 archiveStates 里存 unzippingFile 副本。
+        pushUnzipTick({ archivePath: event.archivePath, path: status.path, isDir: status.isDir });
+        // 第一个文件落盘即离开校验阶段，标题行不再显示"校验中"。
+        patchState(match.id, (state) => ({ ...state, unzipStatus: 'Running' }));
         return;
     }
 
-    if (status.type === "completed") {
+    if (status.type === 'completed') {
         // Rust 侧已把落地路径写进 history.json；这里同步内存 signal，让历史视图即时可见。
         for (const destination of status.destinations) {
             appendUnzipHistory(destination, event.archivePath, status.sourceExists);
         }
     }
-    patchFile(match.id, (file) => ({ ...file, unzipStatus: "Completed", unzipFinishedAt: Date.now() }));
-    const completed = files().find((file) => file.id === match.id);
-    if (completed && isUnzipCompleted(completed)) {
-        const paths = completed.multiVolume?.volumes ?? completed.path;
+    patchState(match.id, (state) => ({
+        ...state,
+        unzipStatus: 'Completed',
+        unzipFinishedAt: Date.now(),
+    }));
+    const finished = archives().find((archive) => archive.id === match.id);
+    if (finished && archiveComplete(finished, unzipTicks())) {
+        const paths = match.multiVolume?.volumes ?? match.path;
         unzipedPaths.set([...unzipedPaths(), paths]);
         recentlyUnzipedPath.set(paths);
     }

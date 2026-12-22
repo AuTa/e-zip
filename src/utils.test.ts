@@ -1,61 +1,107 @@
 import { expect, test } from "nsh/test";
 import type { ArchiveContentsDto } from "e-zip-native";
 
-import type { FileStore, FileTree } from "./model";
-import { createFileCount, fileTreeFromDto, firstVolumePath, formatHistoryTime, isNodeUnzipping, markUnzipped, mergeMultiVolume } from "./utils";
+import type { ArchiveStore, ArchiveTree } from "./model";
+import {
+    countDoneTicks,
+    doneTickPaths,
+    archiveTreeFromDto,
+    firstVolumePath,
+    formatHistoryTime,
+    isNodeUnzipping,
+    mergeMultiVolume,
+    nodeTickPath,
+} from "./utils";
 
-function fileNode(name: string, unziped: boolean): FileTree {
+function fileNode(name: string): ArchiveTree {
     return {
         value: { type: "file", name },
         children: [],
-        unziped,
     };
 }
 
 test("正在解压的文件节点（Running 且名字匹配）标记为解压中", () => {
-    expect(isNodeUnzipping(fileNode("a.txt", true), "a.txt", true)).toBe(true);
+    expect(isNodeUnzipping(fileNode("a.txt"), "a.txt", true, true)).toBe(true);
 });
 
 test("非 Running 时即使名字匹配也不是解压中", () => {
-    expect(isNodeUnzipping(fileNode("a.txt", true), "a.txt", false)).toBe(false);
+    expect(isNodeUnzipping(fileNode("a.txt"), "a.txt", false, true)).toBe(false);
 });
 
-test("名字不匹配或节点尚未解压时不是解压中", () => {
-    expect(isNodeUnzipping(fileNode("a.txt", true), "b.txt", true)).toBe(false);
-    expect(isNodeUnzipping(fileNode("a.txt", false), "a.txt", true)).toBe(false);
+test("名字不匹配或节点尚未落盘时不是解压中", () => {
+    expect(isNodeUnzipping(fileNode("a.txt"), "b.txt", true, true)).toBe(false);
+    expect(isNodeUnzipping(fileNode("a.txt"), "a.txt", true, false)).toBe(false);
 });
 
 test("名字按 NFC 归一化比较", () => {
-    expect(isNodeUnzipping(fileNode("é.txt", true), "e\u0301.txt", true)).toBe(true);
+    expect(isNodeUnzipping(fileNode("é.txt"), "e\u0301.txt", true, true)).toBe(true);
 });
 
-function folderTree(fileUnziped: boolean): FileTree {
-    return {
-        value: { type: "none" },
-        children: [
-            {
-                value: { type: "dir", name: "folder" },
-                children: [fileNode("inner.txt", fileUnziped)],
-                unziped: false,
-            },
-        ],
-        unziped: false,
-    };
+function tick(archive: ArchiveStore, path: string, isDir = false) {
+    return { archivePath: archive.path, path, isDir };
 }
 
-test("markUnzipped 返回新树且不修改原树", () => {
-    const original = folderTree(false);
-    const marked = markUnzipped(original, ["folder", "inner.txt"]);
-    expect(marked.name).toBe("inner.txt");
-    expect(original.children[0]?.children[0]?.unziped).toBe(false);
-    expect(marked.tree.children[0]?.children[0]?.unziped).toBe(true);
+test("doneTickPaths 按路径去重并归一化分隔符", () => {
+    const archive = store("/tmp/a.7z");
+    const set = doneTickPaths(
+        [tick(archive, "folder\\inner.txt"), tick(archive, "folder/inner.txt"), tick(archive, "folder")],
+        archive,
+    );
+    expect(set.size).toBe(2);
+    expect(set.has("folder/inner.txt")).toBe(true);
+    expect(set.has("folder")).toBe(true);
 });
 
-test("重复标记同一节点返回空名字", () => {
-    expect(markUnzipped(folderTree(true), ["folder", "inner.txt"]).name).toBe(null);
+test("doneTickPaths 只认本包事件，兼容分卷路径", () => {
+    const archive: ArchiveStore = {
+        ...store("/tmp/a.7z.001"),
+        multiVolume: { volumes: ["/tmp/a.7z.001", "/tmp/a.7z.002"], actualPath: "/tmp/a.7z.002" },
+    };
+    const set = doneTickPaths(
+        [tick(archive, "a.txt"), { archivePath: "/tmp/a.7z.002", path: "b.txt", isDir: false },
+         { archivePath: "/tmp/other.7z", path: "c.txt", isDir: false }],
+        archive,
+    );
+    expect(set.has("a.txt")).toBe(true);
+    expect(set.has("b.txt")).toBe(true);
+    expect(set.has("c.txt")).toBe(false);
 });
 
-function store(path: string): FileStore {
+test("countDoneTicks 按 isDir 分列计数且去重，文件夹不计入文件", () => {
+    const archive = store("/tmp/a.7z");
+    const done = countDoneTicks(
+        [tick(archive, "folder", true), tick(archive, "folder/a.txt"), tick(archive, "folder/a.txt"),
+         tick(archive, "folder/b.txt")],
+        archive,
+    );
+    expect(done.dir).toBe(1);
+    expect(done.file).toBe(2);
+});
+
+test("nodeTickPath 跳过 none 根并按 NFC 归一化", () => {
+    const root = archiveTreeFromDto([]);
+    expect(nodeTickPath(root, "")).toBe("");
+    const file: ArchiveTree = { value: { type: "file", name: "e\u0301.txt" }, children: [] };
+    expect(nodeTickPath(file, "")).toBe("é.txt");
+    expect(nodeTickPath(file, "folder")).toBe("folder/é.txt");
+});
+
+test("节点路径能命中落盘集合，文件树能高亮（反斜杠 tick 也能匹配）", () => {
+    const archive = store("/tmp/a.7z");
+    const folder = archiveTreeFromDto([
+        {
+            value: { type: "dir", name: "folder" },
+            children: [{ value: { type: "file", name: "inner.txt" }, children: [] }],
+        },
+    ]);
+    const done = doneTickPaths([tick(archive, "folder\\inner.txt")], archive);
+    const folderPath = nodeTickPath(folder.children[0]!, "");
+    const innerPath = nodeTickPath(folder.children[0]!.children[0]!, folderPath);
+    expect(done.has(folderPath)).toBe(false);
+    expect(done.has(innerPath)).toBe(true);
+});
+
+function store(path: string): ArchiveStore {
     return {
         id: 0,
         path,
@@ -63,13 +109,7 @@ function store(path: string): FileStore {
         codepage: null,
         multiVolume: null,
         hasRootDir: false,
-        contents: fileTreeFromDto([]),
-        count: createFileCount(),
-        unzippingFile: "",
-        unzipStatus: null,
-        unzipError: "",
-        unzipStartedAt: 0,
-        unzipFinishedAt: 0,
+        contents: archiveTreeFromDto([]),
     };
 }
 

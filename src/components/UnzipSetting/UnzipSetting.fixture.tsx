@@ -7,7 +7,7 @@ import { mount, View } from "nsh";
 import { Button } from "shadcn-nsh/button";
 
 import { config } from "../Config";
-import { applyArchiveContents, clock, handleUnzipedFile } from "../../store";
+import { applyArchiveContents, clock, handleUnzipedFile, removeArchive } from "../../store";
 import { UnzipSetting } from "./index";
 
 config.set({
@@ -44,15 +44,27 @@ mount(() => (
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt" } })}
+            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } })}
         >
             {"触发文件落盘"}
         </Button>
         <Button
             size="sm"
+            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder", isDir: true } })}
+        >
+            {"触发文件夹落盘"}
+        </Button>
+        <Button
+            size="sm"
+            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt", isDir: false } })}
+        >
+            {"触发第二个文件落盘"}
+        </Button>
+        <Button
+            size="sm"
             onPress={() => {
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt" } });
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt" } });
+                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } });
+                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt", isDir: false } });
                 handleUnzipedFile({
                     archivePath: ARCHIVE,
                     status: { type: "completed", destinations: [], sourceExists: true },
@@ -82,7 +94,7 @@ mount(() => (
             size="sm"
             onPress={() => {
                 handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } });
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt" } });
+                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } });
                 handleUnzipedFile({
                     archivePath: ARCHIVE,
                     status: { type: "failed", message: "Wrong password?" },
@@ -90,6 +102,22 @@ mount(() => (
             }}
         >
             {"触发满内容"}
+        </Button>
+        <Button
+            size="sm"
+            onPress={() => {
+                removeArchive(ARCHIVE);
+                applyArchiveContents("/tmp/unzip-setting/next.7z", {
+                    path: "/tmp/unzip-setting/next.7z",
+                    contents: [{ value: { type: "file", name: "only.txt" }, children: [] }],
+                    password: null,
+                    codepage: null,
+                    multiVolume: null,
+                    hasRootDir: false,
+                });
+            }}
+        >
+            {"移除并换包"}
         </Button>
         <UnzipSetting />
     </View>

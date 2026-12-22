@@ -21,3 +21,5 @@
 7z 版本检查与下载依赖 GitHub API；API 不可用时 `check7zVersion` 返回 `latestError`，UI 显示红字且不提供 Download/Update，本地已安装的 7z 仍可正常列目录与解压。
 
 多个压缩包在一个线程里顺序解压，不并行。删除优先进回收站，`fs::remove_file` 只在回收站失败时回退。
+
+中栏进度条没有用 `shadcn-nsh/progress` 的 `Progress`（代码保留为注释，便于日后恢复）：它用 `w-full` 填充条加 `translate: "${value - 100}% 0"` 平移并叠 `transition-transform` 补间，快速连续落盘时新值不断打断未完成的过渡，填充条视觉上追不上读数的变化；慢速时补间能到位，所以表现为"慢正常、快不动"。现在改用按 `width: ${percent()}%` 直接绑定的宽度条，读数与填充走同一条同步响应式路径。

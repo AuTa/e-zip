@@ -5,8 +5,8 @@
 import { mount, signal, Text, View } from "nsh";
 
 import { config } from "../Config";
-import type { FileStore } from "../../model";
-import { createFileCount, fileTreeFromDto } from "../../utils";
+import type { ArchiveStore } from "../../model";
+import { archiveTreeFromDto } from "../../utils";
 import { UnzipControl } from "./index";
 
 config.set({
@@ -14,7 +14,7 @@ config.set({
     passwords: [],
 });
 
-const files = signal<FileStore[]>([
+const archives = signal<ArchiveStore[]>([
     {
         id: 0,
         path: "/tmp/sample.7z",
@@ -22,13 +22,7 @@ const files = signal<FileStore[]>([
         codepage: null,
         multiVolume: null,
         hasRootDir: false,
-        contents: fileTreeFromDto([]),
-        count: createFileCount(),
-        unzippingFile: "",
-        unzipStatus: null,
-        unzipError: "",
-        unzipStartedAt: 0,
-        unzipFinishedAt: 0,
+        contents: archiveTreeFromDto([]),
     },
 ]);
 const removedPaths = signal<string[]>([]);
@@ -37,7 +31,7 @@ mount(() => (
     <View style={{ width: 700, height: 200, gap: 8, padding: 8 }}>
         <Text testID="removed-paths">{removedPaths().join(",")}</Text>
         <UnzipControl
-            files={files}
+            archives={archives}
             running={false}
             unzipedPaths={[]}
             recentlyUnzipedPath=""

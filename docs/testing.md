@@ -4,7 +4,7 @@
 
 ## 纯函数单测
 
-`src/utils.test.ts` 用 `nsh/test` 直接测纯函数：`markUnzipped` 的不可变性、`isNodeUnzipping` 的 Running / 名字匹配 / NFC 归一化条件。Rust 侧 `cargo test` 覆盖 `fs_tree.rs` 的路径插入与文本输出。
+`src/utils.test.ts` 用 `nsh/test` 直接测纯函数：`doneTickPaths` / `countDoneTicks` 的路径归一化、去重、分卷归属与文件夹分列计数，`nodeTickPath` 的 none 根跳过与 NFC 归一化，节点路径命中落盘集合，`isNodeUnzipping` 的 Running / 名字匹配 / 已落盘条件。Rust 侧 `cargo test` 覆盖 `fs_tree.rs` 的路径插入与文本输出。
 
 这类测试适合规则明确、无宿主依赖的逻辑，不用来复述 UI 结构。
 
@@ -23,7 +23,7 @@
 
 ## fixture 注入
 
-`*.fixture.tsx` 提供可注入数据的组件版本。`applyArchiveContents(path, data)` 直接写入压缩包内容，`handleUnzipedFile(event)` 直接喂解压事件，绕开原生回调和 7z 命令。测试因此能稳定构造 Running / Ok / Completed 序列，验证 Accordion 不重建。
+`*.fixture.tsx` 提供可注入数据的组件版本。`applyArchiveContents(path, data)` 直接写入压缩包内容，`handleUnzipedFile(event)` 直接喂解压事件，绕开原生回调和 7z 命令。测试因此能稳定构造 Running / Ok / Completed 序列，验证 Collapsible 与内层 Tree 的展开状态不丢失。
 
 `open()` 的 `modules` 里，函数形式的 mock 总返回 Promise——同步 native getter 若 mock 成函数，TSX 侧读到的是 `[object Promise]`。要模拟同步返回值，用值形式（如 `"EZip.savedTheme": "material"`）；本项目已删掉同步 getter，界面设置改由 `storage` 选项注入、`app.storage()` 断言。
 

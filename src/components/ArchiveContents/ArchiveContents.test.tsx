@@ -2,6 +2,7 @@
  * ArchiveContents 回归测试：覆盖解压状态变化后已展开文件树保持展开，节点不重复，
  * 以及压缩包标题行的刷新/移除动作区靠右。
  * 用同目录的 ArchiveContents.fixture.tsx 注入压缩包内容和解压事件。
+ * 文件树使用 shadcn-nsh Tree，节点标签是纯名字（图标由组件绘制）。
  */
 import { expect, open, test } from "nsh/test";
 
@@ -43,25 +44,25 @@ test("刷新和移除按钮靠标题行右侧排列", async () => {
 
 test("解压状态变化后，已展开的文件树保持展开", async () => {
     const app = await setup();
-    await app.waitFor("text:📁 folder");
-    expect(app.count("text:📄 inner.txt")).toBe(0);
+    await app.waitFor("text:folder");
+    expect(app.count("text:inner.txt")).toBe(0);
 
-    await app.press("text:📁 folder");
-    await app.waitFor("text:📄 inner.txt");
+    await app.press("text:folder");
+    await app.waitFor("text:inner.txt");
 
-    // Running / Ok / Completed 连续改变 FileStore 状态，不应重建 Accordion。
+    // Running / Ok / Completed 连续改变 ArchiveStore 状态，不应重建 Accordion。
     await app.press("text:触发解压状态");
-    expect(app.count("text:📄 inner.txt")).toBe(1);
+    expect(app.count("text:inner.txt")).toBe(1);
 });
 
 test("状态变化后文件节点仍可见且不会重复", async () => {
     const app = await setup();
-    await app.press("text:📁 folder");
-    await app.waitFor("text:📄 inner.txt");
+    await app.press("text:folder");
+    await app.waitFor("text:inner.txt");
 
     await app.press("text:触发解压状态");
-    expect(app.texts()).toContain("📄 inner.txt");
-    expect(app.count("text:📄 inner.txt")).toBe(1);
+    expect(app.texts()).toContain("inner.txt");
+    expect(app.count("text:inner.txt")).toBe(1);
 });
 
 test("右栏不再重复显示解压状态和错误，这些已移到中栏当前解压", async () => {

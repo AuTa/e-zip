@@ -48,7 +48,7 @@ mount(() => (
                 handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } });
                 handleUnzipedFile({
                     archivePath: ARCHIVE,
-                    status: { type: "ok", path: "folder/inner.txt" },
+                    status: { type: "ok", path: "folder/inner.txt", isDir: false },
                 });
                 handleUnzipedFile({
                     archivePath: ARCHIVE,
@@ -69,7 +69,7 @@ mount(() => (
             onPress={() =>
                 handleUnzipedFile({
                     archivePath: ARCHIVE,
-                    status: { type: "ok", path: "folder/inner.txt" },
+                    status: { type: "ok", path: "folder/inner.txt", isDir: false },
                 })
             }
         >

@@ -1,6 +1,6 @@
 # 架构总览
 
-e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有一个：`e-zip-native` 导出的 `EZip` module。Rust 侧完成 7z 调用、文件树构建、配置读写和解压落地，TSX 侧把返回的 DTO 包装成可渲染的 `FileStore`，并用纯函数维护交互状态。
+e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有一个：`e-zip-native` 导出的 `EZip` module。Rust 侧完成 7z 调用、文件树构建、配置读写和解压落地，TSX 侧把返回的 DTO 包装成可渲染的 `ArchiveStore`，并用纯函数维护交互状态。
 
 ## 从 Tauri + SolidJS 迁移到 NSH
 
@@ -13,7 +13,7 @@ e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有�
 | Specta `Type` DTO | `JsObject` DTO，属性 camelCase |
 | `dialog.open({ directory: true })` | `pick_paths(OpenDialog::folders())` |
 | Solid Context Provider | 模块级 `signal` |
-| `createStore` + `produce` 就地更新 | signal + 不可变 `patchFile` |
+| `createStore` + `produce` 就地更新 | signal + 不可变 `patchArchive` |
 | `createMediaQuery` | Tailwind 断点 / 容器查询 class（早期用 `windowSize()`，现已弃用，见 `nsh-base.md`） |
 
 `lib.rs:178` 的注释集中记录了这个映射。`emit`/`listen` 换成回调后，订阅的生命周期由原生侧管理，UI 不再需要手动取消监听。
@@ -23,8 +23,8 @@ e-zip 的业务逻辑在 Rust，TSX 只负责界面状态。跨界入口只有�
 - `ext/e-zip-native/src/lib.rs`：DTO 定义、`EZip` module，以及 nshm 的样例导出（`Badge`、`Format`、`Counter`）。业务入口是 `EZip`。
 - `ext/e-zip-native/src/sevenz/`：7z 命令行封装、文件树、分卷规则、错误类型和回收站删除。
 - `ext/e-zip-native/src/config.rs`：`config.toml` 的数据模型与 `AppConfigDto` 转换。
-- `src/model.ts`、`src/utils.ts`：UI 侧类型与纯函数。DTO 在这里包装成 `FileTree` / `FileStore`。
-- `src/store.ts`：解压工作流状态层。`files`、`expanded`、`unzipedPaths`、`recentlyUnzipedPath`、`clock` 和解压事件处理集中在这里，中栏与右栏共享同一份状态，独立于视图组件。
+- `src/model.ts`、`src/utils.ts`：UI 侧类型与纯函数。DTO 在这里包装成 `ArchiveTree` / `ArchiveStore`。
+- `src/store.ts`：只放跨组件共享的数据源（archives、archiveStates、unzipedPaths、recentlyUnzipedPath、unzipHistory、currentView、clock）和原生回调的唯一分发点 unzipTicks（原始落盘事件，不做统计）。原则是把 signal 尽量下沉到组件：概览计数由 UnzipSetting 派生，单包计数和完成判定由 ArchiveContents 从 archives 与事件流派生，文件树保持列目录时的不变内容、不做节点高亮，拖放高亮和各包的 Collapsible/Tree 展开态是组件内 signal。
 - `src/components/`：组件和用户交互。配置类 signal（`appConfig`、`passwordInput`）仍在组件模块；解压状态从 `store.ts` 导入。
 
 `Badge`、`Format`、`Counter` 是模板留下的示例导出，与解压业务无关；真正被应用调用的是 `EZip`。

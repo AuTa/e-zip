@@ -21,7 +21,8 @@ use crate::config;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum UnzipedArchiveStatus {
-    Ok(PathBuf),
+    /// 一个条目落地：相对路径 + 是否为文件夹。前端据此分别统计文件/文件夹。
+    Ok(PathBuf, bool),
     Running,
     Testing,
     Failed(String),
@@ -256,20 +257,24 @@ fn sevenz_extract(
                     if watcher_floder_paths.contains(path) || watcher_file_paths.contains(path) {
                         continue;
                     }
-                    match match create_kind {
+                    let is_dir = match create_kind {
                         event::CreateKind::Folder => true,
                         event::CreateKind::File => false,
                         event::CreateKind::Any => path.is_dir(),
                         _ => true,
-                    } {
-                        true => &mut watcher_floder_paths,
-                        false => &mut watcher_file_paths,
+                    };
+                    {
+                        if is_dir {
+                            &mut watcher_floder_paths
+                        } else {
+                            &mut watcher_file_paths
+                        }
                     }
                     .insert(path.to_owned());
                     sender
                         .send((
                             archive.path.clone(),
-                            UnzipedArchiveStatus::Ok(temp_dir.relative_path(path)),
+                            UnzipedArchiveStatus::Ok(temp_dir.relative_path(path), is_dir),
                         ))
                         .unwrap();
                 }

@@ -3,35 +3,39 @@
  * 新增全局概览与当前解压详情。状态全部来自 src/store.ts，跟着解压实时变化。
  * 这是工作流面板不是可隐藏的设置，所以不折叠。
  */
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Badge } from "shadcn-nsh/badge";
 import { Label } from "shadcn-nsh/label";
-import { Progress } from "shadcn-nsh/progress";
+// import { Progress, ProgressValue } from "shadcn-nsh/progress"; // 恢复下方注释掉的 Progress 时一并取消注释
 import { Separator } from "shadcn-nsh/separator";
 import { colors, controlHeight } from "shadcn-nsh/theme";
 
-import type { FileStore } from "../../model";
+import type { ArchiveStore } from "../../model";
 import {
     elapsedSeconds,
     fileRunning,
-    files,
-    fileName,
+    archives,
+    archiveName,
     runningLabel,
+    stateOf,
+    unzipTicks,
 } from "../../store";
+import { countTotal, currentUnzipFile, normalizeTickPath } from "../../utils";
+
 import { Password } from "../Password";
 import { TargetDir } from "../TargetDir";
 
-const progressPercent = () => {
-    const total = files().reduce((sum, file) => sum + file.count.file[0], 0);
-    const done = files().reduce((sum, file) => sum + file.count.file[1], 0);
-    return total === 0 ? 0 : Math.round((done / total) * 100);
-};
+
 
 /** 进度条兼分割线，百分比浮层跟着鼠标横向移动。 */
 function ProgressDivider() {
     const hovered = signal(false);
     const pointerX = signal(0);
-
+    const percent = computed(() => {
+        const total = totalFiles();
+        const done = doneFiles();
+        return total === 0 ? 0 : Math.round((done / total) * 100);
+    });
     return (
         <View
             testID="unzip-progress"
@@ -40,7 +44,17 @@ function ProgressDivider() {
             onMouseLeave={() => hovered.set(false)}
             onMouseMove={(e) => pointerX.set(e.position.x)}
         >
-            <Progress value={progressPercent()} accessibilityLabel={`解压进度 ${progressPercent()}%`} />
+            {/* shadcn-nsh Progress 依赖 w-full + translate 平移和 transition-transform 补间，
+                快速连续落盘时填充条追不上新值，暂改为宽度绑定；修好后可取消下面注释恢复。 */}
+            {/* <Progress value={percent()} accessibilityLabel={`解压进度 ${percent()}%`} ><ProgressValue /></Progress> */}
+            <View
+                accessibilityLabel={`解压进度 ${percent()}%`}
+                style={{ height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: "hidden" }}
+            >
+                <View
+                    style={{ height: 6, backgroundColor: colors.foreground, width: `${percent()}%` }}
+                />
+            </View>
             {hovered() && (
                 <View
                     testID="unzip-progress-tip"
@@ -57,52 +71,55 @@ function ProgressDivider() {
                         borderColor: colors.border,
                     }}
                 >
-                    <Text style={{ fontSize: 12, color: colors.foreground }}>{`${progressPercent()}%`}</Text>
+                    <Text style={{ fontSize: 12, color: colors.foreground }}>{`${percent()}%`}</Text>
                 </View>
             )}
         </View>
     );
 }
 
+const totalFiles = computed(() => {
+    let total = 0;
+    for (const archive of archives()) {
+        total += countTotal(archive.contents, archive.hasRootDir).file;
+    }
+    return total;
+});
+const doneFiles = computed(
+    () =>
+        new Set(
+            unzipTicks()
+                .filter((tick) => !tick.isDir)
+                .map((tick) => `${tick.archivePath}|${normalizeTickPath(tick.path)}`),
+        ).size,
+);
 function Overview() {
-    const archives = () => files().length;
-    const total = () => files().reduce((sum, file) => sum + file.count.file[0], 0);
-    const done = () => files().reduce((sum, file) => sum + file.count.file[1], 0);
-
-    const cells = () => [
-        { label: "压缩包", value: `${archives()}` },
-        { label: "文件", value: `${total()}` },
-        { label: "已解压", value: `${done()}` },
-    ];
-
+    const cardStyle = {
+        flex: 1,
+        minWidth: 72,
+        padding: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.card,
+    };
+    const labelStyle = { fontSize: 12, color: colors.mutedForeground };
+    const valueStyle = { fontSize: 18, fontWeight: 600, color: colors.foreground };
     return (
         <View testID="unzip-overview" style={{ gap: 8 }}>
             <View testID="overview-cards" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Each of={cells()}>
-                    {(cell) => (
-                        <View
-                            style={{
-                                flex: 1,
-                                minWidth: 72,
-                                padding: 8,
-                                borderRadius: 8,
-                                borderWidth: 1,
-                                borderColor: colors.line,
-                                backgroundColor: colors.card,
-                            }}
-                        >
-                            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                                {cell().label}
-                            </Text>
-                            <Text
-                                testID={`overview-${cell().label}`}
-                                style={{ fontSize: 18, fontWeight: "600", color: colors.foreground }}
-                            >
-                                {cell().value}
-                            </Text>
-                        </View>
-                    )}
-                </Each>
+                <View testID="overview-压缩包" style={cardStyle}>
+                    <Text style={labelStyle}>{"压缩包"}</Text>
+                    <Text style={valueStyle}>{`${archives().length}`}</Text>
+                </View>
+                <View testID="overview-文件" style={cardStyle}>
+                    <Text style={labelStyle}>{"文件"}</Text>
+                    <Text style={valueStyle}>{`${totalFiles()}`}</Text>
+                </View>
+                <View testID="overview-已解压" style={cardStyle}>
+                    <Text style={labelStyle}>{"已解压"}</Text>
+                    <Text style={valueStyle}>{`${doneFiles()}`}</Text>
+                </View>
             </View>
         </View>
     );
@@ -111,13 +128,19 @@ function Overview() {
 function CurrentUnzip() {
     // 优先正在解压的包；没有则显示最近一次有结果的包，这样失败/取消/完成的信息仍可见。
     const active = () =>
-        files().find(fileRunning) ??
-        [...files()].reverse().find((file) => file.unzipStatus !== null);
+        archives().find((archive) => fileRunning(stateOf(archive.id))) ??
+        [...archives()].reverse().find((archive) => stateOf(archive.id).unzipStatus !== null);
+    // 当前文件从 tick 派生，不在 archiveStates 里存副本。
+    const currentFile = () => {
+        const archive = active();
+        return archive ? currentUnzipFile(unzipTicks(), archive) : "";
+    };
     // 错误非空时优先显示错误，否则显示当前文件；两者都空时详情行留空（opacity 0）。
     const detail = () => {
-        const file = active();
-        if (!file) return "";
-        return file.unzipError || (file.unzippingFile ? `当前文件：${file.unzippingFile}` : "");
+        const archive = active();
+        if (!archive) return "";
+        const name = currentFile();
+        return stateOf(archive.id).unzipError || (name ? `当前文件：${name}` : "");
     };
 
     return (
@@ -129,10 +152,10 @@ function CurrentUnzip() {
                         testID="current-archive-name"
                         style={{ flex: 1, minWidth: 0, fontSize: 13, color: colors.foreground }}
                     >
-                        {active() ? fileName(active() as FileStore) : "空闲"}
+                        {active() ? archiveName(active() as ArchiveStore) : "空闲"}
                     </Text>
                     <View testID="current-status" style={{ opacity: active() ? 1 : 0, height: 18, justifyContent: "center" }}>
-                        <Badge tone="info">{active() ? runningLabel(active() as FileStore) : ""}</Badge>
+                        <Badge tone="info">{active() ? runningLabel(stateOf(active()!.id), currentFile()) : ""}</Badge>
                     </View>
                     <Text
                         testID="current-elapsed"
@@ -144,7 +167,7 @@ function CurrentUnzip() {
                             textAlign: "right",
                         }}
                     >
-                        {active() ? `${elapsedSeconds(active() as FileStore)}s` : ""}
+                        {active() ? `${elapsedSeconds(stateOf(active()!.id))}s` : ""}
                     </Text>
                 </View>
                 {/* 详情行始终渲染、占据容器高度；无内容时 opacity 0 隐藏，不卸载。 */}
@@ -154,7 +177,7 @@ function CurrentUnzip() {
                         fontSize: 12,
                         height: 16,
                         opacity: detail() ? 1 : 0,
-                        color: active()?.unzipError ? colors.destructive : colors.mutedForeground,
+                        color: active() && stateOf(active()!.id).unzipError ? colors.destructive : colors.mutedForeground,
                     }}
                 >
                     {detail()}

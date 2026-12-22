@@ -103,6 +103,19 @@ test("文件落盘后详情行显示当前文件名", async () => {
     expect(app.texts()).toContain("当前文件：a.txt");
 });
 
+test("逐个落盘时进度条递增", async () => {
+    const app = await setup();
+    await app.hover("id:unzip-progress");
+    await app.wait(50);
+    expect(app.texts()).toContain("0%");
+    await app.press("text:触发文件落盘");
+    await app.wait(50);
+    expect(app.texts()).toContain("50%");
+    await app.press("text:触发第二个文件落盘");
+    await app.wait(50);
+    expect(app.texts()).toContain("100%");
+});
+
 test("解压完成后进度条到 100% 并显示已完成", async () => {
     const app = await setup();
     await app.press("text:触发运行中");
@@ -111,6 +124,18 @@ test("解压完成后进度条到 100% 并显示已完成", async () => {
     await app.wait(50);
     expect(app.texts()).toContain("100%");
     expect(app.texts()).toContain("已完成");
+});
+
+test("文件夹落盘不计入概览已解压数", async () => {
+    const app = await setup();
+    await app.press("text:触发运行中");
+    await app.press("text:触发文件夹落盘");
+    await app.press("text:触发解压完成");
+    await app.hover("id:unzip-progress");
+    await app.wait(50);
+    // 2 个文件全部落盘即 100%；文件夹若被计入会超出。
+    expect(app.texts()).toContain("100%");
+    expect(app.texts()).not.toContain("150%");
 });
 
 test("失败时当前解压显示错误", async () => {
@@ -124,4 +149,16 @@ test("取消后当前解压显示已取消", async () => {
     await app.press("text:触发运行中");
     await app.press("text:触发取消");
     expect(app.texts()).toContain("已取消");
+});
+
+test("移除压缩包后清掉旧 tick，换包进度从 0% 开始", async () => {
+    const app = await setup();
+    await app.press("text:触发解压完成");
+    await app.hover("id:unzip-progress");
+    await app.wait(50);
+    expect(app.texts()).toContain("100%");
+
+    await app.press("text:移除并换包");
+    await app.wait(50);
+    expect(app.texts().find((text) => /^\d+%$/.test(text))).toBe("0%");
 });

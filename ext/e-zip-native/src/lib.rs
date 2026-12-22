@@ -147,7 +147,8 @@ pub enum UnzipStatusDto {
     Testing,
     Failed { message: String },
     Cancelled,
-    Ok { path: String },
+    /// 一个条目落地：相对路径 + 是否为文件夹，前端据此分别统计。
+    Ok { path: String, is_dir: bool },
     Completed {
         /// 本次解压最终落地的顶层路径，供内存中的历史列表即时刷新。
         destinations: Vec<String>,
@@ -380,8 +381,9 @@ impl EZip {
                             UnzipStatusDto::Failed { message }
                         }
                         sevenz::unzip::UnzipedArchiveStatus::Cancelled => UnzipStatusDto::Cancelled,
-                        sevenz::unzip::UnzipedArchiveStatus::Ok(path) => UnzipStatusDto::Ok {
+                        sevenz::unzip::UnzipedArchiveStatus::Ok(path, is_dir) => UnzipStatusDto::Ok {
                             path: path.to_string_lossy().into_owned(),
+                            is_dir,
                         },
                         sevenz::unzip::UnzipedArchiveStatus::Completed(destinations, source_exists) => {
                             // 引擎线程写 history.json；读写失败静默忽略，不影响解压主流程。

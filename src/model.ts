@@ -1,6 +1,7 @@
 /**
- * 原：FileTree / FileStore / FileCounter 来自 Solid store 和 bindings.ts。
- * 现：ArchiveContentsDto 等由 EZip nshm 生成；FileStore 是 UI 包装。
+ * 原：ArchiveTree / ArchiveStore 来自 Solid store 和 bindings.ts。
+ * 现：ArchiveContentsDto 等由 EZip nshm 生成。
+ * ArchiveStore 只放列目录时确定的不变内容；计数与解压状态拆到独立 signal（见 store.ts）。
  */
 import type {
     ArchiveContentsDto,
@@ -9,25 +10,24 @@ import type {
     MultiVolumeDto,
 } from "e-zip-native";
 
-export type FileTree = {
+export type ArchiveTree = {
     value: FsNodeDto;
-    children: FileTree[];
-    unziped: boolean;
+    children: ArchiveTree[];
 };
 
-export type FileCounter = {
-    dir: [number, number];
-    file: [number, number];
-};
+/** 一次条目落盘的事实：相对压缩包根的路径 + 是否文件夹。解压统计的唯一数据源。 */
+export type UnzipTick = { archivePath: string; path: string; isDir: boolean };
 
-export type FileStore = Omit<ArchiveContentsDto, "contents"> & {
+/** 不变内容：压缩包元信息与目录树。树按不可变方式整体替换，不原地改节点。 */
+export type ArchiveStore = Omit<ArchiveContentsDto, "contents"> & {
     id: number;
-    contents: FileTree;
-    count: FileCounter;
-    unzippingFile: string;
+    contents: ArchiveTree;
+};
+
+/** 变动内容：解压状态，按压缩包 id 存进独立 signal。当前文件从 unzipTicks 派生，不在这里存副本。 */
+export type UnzipState = {
     unzipStatus: null | "Running" | "Testing" | "Failed" | "Cancelled" | "Completed";
     unzipError: string;
-    /** 解压开始/结束时间（毫秒），用于在状态旁显示持续跳动的计时，证明界面未冻结。 */
     unzipStartedAt: number;
     unzipFinishedAt: number;
 };
