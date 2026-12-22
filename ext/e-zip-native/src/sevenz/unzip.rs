@@ -21,8 +21,6 @@ use crate::config;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum UnzipedArchiveStatus {
-    /// 一个条目落地：相对路径 + 是否为文件夹。前端据此分别统计文件/文件夹。
-    Ok(PathBuf, bool),
     Running,
     Testing,
     Failed(String),
@@ -31,12 +29,26 @@ pub enum UnzipedArchiveStatus {
     Completed(Vec<PathBuf>, bool),
 }
 
+/// 单个条目落地的事实，与包生命周期状态分开。
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct UnzipedFile {
+    pub path: PathBuf,
+    pub is_dir: bool,
+}
+
+/// 解压线程发往引擎线程的统一事件；两类状态共用一条有序通道。
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum UnzipEvent {
+    Archive(UnzipedArchiveStatus),
+    File(UnzipedFile),
+}
+
 pub fn unzip(
     archive: Archive,
     target_dir: &PathBuf,
     global_password: &Option<String>,
     app_config: &config::AppConfig,
-    sender: &mpsc::Sender<(PathBuf, UnzipedArchiveStatus)>,
+    sender: &mpsc::Sender<(PathBuf, UnzipEvent)>,
 ) {
     let mut changed = false;
     let target = target_dir
@@ -64,7 +76,10 @@ pub fn unzip(
     };
 
     sender
-        .send((archive.path.to_owned(), UnzipedArchiveStatus::Running))
+        .send((
+            archive.path.to_owned(),
+            UnzipEvent::Archive(UnzipedArchiveStatus::Running),
+        ))
         .unwrap();
 
     let password = match archive.password {
@@ -85,9 +100,15 @@ pub fn unzip(
         }
     }
     if unzip_cancelled() {
-        let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Cancelled));
+        let _ = sender.send((
+            archive.path.to_owned(),
+            UnzipEvent::Archive(UnzipedArchiveStatus::Cancelled),
+        ));
     } else if !ok {
-        let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Failed(last_error)));
+        let _ = sender.send((
+            archive.path.to_owned(),
+            UnzipEvent::Archive(UnzipedArchiveStatus::Failed(last_error)),
+        ));
     }
 }
 
@@ -168,10 +189,13 @@ fn sevenz_extract(
     archive: &Archive,
     target_dir: &PathBuf,
     password: Option<String>,
-    sender: &mpsc::Sender<(PathBuf, UnzipedArchiveStatus)>,
+    sender: &mpsc::Sender<(PathBuf, UnzipEvent)>,
     last_error: &mut String,
 ) -> bool {
-    let _ = sender.send((archive.path.to_owned(), UnzipedArchiveStatus::Testing));
+    let _ = sender.send((
+        archive.path.to_owned(),
+        UnzipEvent::Archive(UnzipedArchiveStatus::Testing),
+    ));
     let archive_count = match sevenz_test(archive, password.to_owned()) {
         Ok(count) => count,
         Err(err) => {
@@ -274,7 +298,10 @@ fn sevenz_extract(
                     sender
                         .send((
                             archive.path.clone(),
-                            UnzipedArchiveStatus::Ok(temp_dir.relative_path(path), is_dir),
+                            UnzipEvent::File(UnzipedFile {
+                                path: temp_dir.relative_path(path),
+                                is_dir,
+                            }),
                         ))
                         .unwrap();
                 }
@@ -292,7 +319,7 @@ fn sevenz_extract(
         sender
             .send((
                 archive.path.to_owned(),
-                UnzipedArchiveStatus::Completed(landed, source_exists),
+                UnzipEvent::Archive(UnzipedArchiveStatus::Completed(landed, source_exists)),
             ))
             .unwrap();
         // if let Some(actual_path) = actual_path {

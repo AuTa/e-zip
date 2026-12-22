@@ -15,7 +15,7 @@ TSX 侧没有 Context Provider，状态都是 `signal`。原则是**尽量把 si
 
 `ArchiveStore`（`src/model.ts`）只放列目录时确定的不变内容：`id`、`path`、`password`、`codepage`、`multiVolume`、`hasRootDir`、包装后的 `contents: ArchiveTree`。DTO 不直接渲染。`archiveTreeFromDto` 会建一个 `type: "none"` 的虚拟根节点。解压期间 `archives` 不再被改写——落盘进度只进 `unzipTicks`，头部计数从它派生，文件树本身保持列目录时的静态结构。
 
-解压过程中频繁变动的解压状态拆成 `archiveStates: Record<number, UnzipState>`（`unzipStatus`、`unzippingFile`、`unzipError`、`unzipStartedAt`、`unzipFinishedAt`），按 id 索引，视图用 `stateOf(id)` 读取，缺省时返回新对象、不写回 signal。
+解压过程中频繁变动的包生命周期状态拆成 `archiveStates: Record<number, UnzipState>`（`unzipStatus`、`unzipError`、`unzipStartedAt`、`unzipFinishedAt`），按 id 索引，视图用 `stateOf(id)` 读取，缺省时返回新对象、不写回 signal。文件落盘是另一类状态，只进 `unzipTicks`，不写这里。
 
 ## 计数链路：全部从 tick 派生
 
@@ -24,7 +24,7 @@ store 里只有一个原始事件流 `unzipTicks: signal<UnzipTick[]>`——原�
 - **Contents 区域**（右栏每个包的 `📁done/total`、`📄done/total`）由 `ArchiveItem` 派生：一个 `effect` 订阅 `unzipTicks()` 与 `archive()`，一次遍历同时算出 `done` 计数和 `donePaths` 映射，再用 `batch` 原子写入两个组件内 signal；`countTotal` 给总数，`isUnzipCompleted` 决定标题颜色。文件树把 `archive().contents` 经 `toTreeItems` 转成静态 `TreeItem[]` 交给 shadcn-nsh `Tree`，`renderItem` 用 `donePaths().has(归一化 id)` 给已落盘的文件 `detail` 打 `✓`（目录不打），空树时放一个 `EMPTY_TREE_ITEM` 占位行。
 - **解压概览**（中栏的全局文件数/已解压数）由 `UnzipSetting` 自己派生：总数从 `archives()` 各树算，已解压数是对 `unzipTicks()` 的 computed，按 `archivePath|路径` 去重（文件夹不计、重复事件不重复计数）。
 
-`UnzipTick` 是 `{ archivePath, path, isDir }`，由 `handleUnzipedFile` 的 `ok` 分支写入。`isDir` 来自 Rust 的 `CreateKind`，让文件/文件夹分开统计。`normalizeTickPath` 兼容反斜杠分隔、按 `/` 归一化并按 NFC 比较，`tickBelongsTo` 让分卷包的任一卷路径都能对上同一包。
+`UnzipTick` 是 `{ archivePath, path, isDir }`，由 `handleUnzipedFile` 的 `file` 分支写入。`isDir` 来自 Rust 的 `CreateKind`，让文件/文件夹分开统计。`normalizeTickPath` 兼容反斜杠分隔、按 `/` 归一化并按 NFC 比较，`tickBelongsTo` 让分卷包的任一卷路径都能对上同一包。
 
 `unzipTicks` 的生命周期跟着包走：`removeArchive` 和 `refreshArchive` 会按 `archivePath`（含分卷的全部卷路径）清掉该包对应的 tick，只保留其他包的事件。否则旧事件会残留到换入的新包上，让概览"已解压"沿用上次数字、进度条超过 100%。
 
@@ -50,11 +50,13 @@ store 里只有一个原始事件流 `unzipTicks: signal<UnzipTick[]>`——原�
 
 ## 解压状态如何呈现
 
-`handleUnzipedFile` 把原生事件翻译成三条视觉线索，状态变化写进 `archiveStates`，落盘事实写进 `unzipTicks`：
+`handleUnzipedFile` 先按 `event.type` 把原生事件分成两条路径，包状态写进 `archiveStates`，落盘事实写进 `unzipTicks`，互不回写：
 
-- `Running`：`unzipStatus = "Running"`，标题行的刷新按钮换成 Loading 按钮，删除按钮禁用。
-- `Ok { path, is_dir }`：把原始事件追加到 `unzipTicks`，`unzippingFile` 记下路径最后一段名字。文件树结构不动，已落盘文件由 `ArchiveItem` 的 `donePaths` 派生出 `✓`；计数由 `ArchiveContents` / `UnzipSetting` 各自从 ticks 派生。
-- `Completed`：`unzipStatus = "Completed"`；若 `isUnzipCompleted(countTotal, countDoneTicks)` 成立，把整组路径写入 `unzipedPaths` 和 `recentlyUnzipedPath`，供删除按钮使用。事件携带的 `destinations`（本次落地的顶层路径）同时经 `appendUnzipHistory` 即时追加到 `unzipHistory`，让历史视图不必重启就可见。
+- `archive` / `Running`：`unzipStatus = "Running"`，标题行的刷新按钮换成 Loading 按钮，删除按钮禁用。
+- `archive` / `Testing`：`unzipStatus = "Testing"`，界面显示"校验中"，不重置计时。
+- `file`：只把 `{ archivePath, path, isDir }` 追加到 `unzipTicks`。文件树结构不动，已落盘文件由 `ArchiveItem` 的 `donePaths` 派生出 `✓`；计数、当前文件都由 `ArchiveContents` / `UnzipSetting` 各自从 ticks 派生。首个文件落盘后 `unzipStatus` 仍是 `Testing`，`runningLabel` 靠 ticks 派生的当前文件把标签切成"解压中"——阶段变化不写回包状态。
+- `archive` / `Failed` / `Cancelled`：`unzipStatus` 记为终态并冻结计时，中栏展示错误文本。
+- `archive` / `Completed`：`unzipStatus = "Completed"`；若 `isUnzipCompleted(countTotal, countDoneTicks)` 成立，把整组路径写入 `unzipedPaths` 和 `recentlyUnzipedPath`，供删除按钮使用。事件携带的 `destinations`（本次落地的顶层路径）同时经 `appendUnzipHistory` 即时追加到 `unzipHistory`，让历史视图不必重启就可见。
 
 `removeArchive` 删除包时清掉 `archiveStates` 里同 id 的条目并重算概览，避免 id 复用时读到旧状态。
 

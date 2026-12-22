@@ -134,7 +134,8 @@ export function fileRunning(state: UnzipState): boolean {
 
 /** 状态文字：进行中的三档按阶段切换，终态直接给结果。currentFile 从 tick 派生。 */
 export function runningLabel(state: UnzipState, currentFile: string): string {
-    if (state.unzipStatus === 'Testing') return '校验中';
+    // Testing 是包状态，首个文件落盘后由 tick 派生出"解压中"，文件事件不回写包状态。
+    if (state.unzipStatus === 'Testing') return currentFile ? '解压中' : '校验中';
     if (state.unzipStatus === 'Failed') return '解压失败';
     if (state.unzipStatus === 'Cancelled') return '已取消';
     if (state.unzipStatus === 'Completed') return '已完成';
@@ -260,10 +261,23 @@ export async function refreshArchive(archive: ArchiveStore) {
     });
 }
 
-// 原 unzip event 监听：Running 更新状态，Ok(path) 标记文件树节点，Completed 检查是否全解压完成。
-export function handleUnzipedFile(event: UnzipEventDto) {
+type ArchiveEvent = Extract<UnzipEventDto, { type: 'archive' }>;
+type FileEvent = Extract<UnzipEventDto, { type: 'file' }>;
+
+function archiveOf(archivePath: string) {
+    return archives().find((archive) => archive.path === archivePath || archive.multiVolume?.volumes.includes(archivePath));
+}
+
+function handleFileEvent(event: FileEvent) {
+    if (!archiveOf(event.archivePath)) return;
+    // 落盘事实只写进 unzipTicks 这一条流；当前文件、高亮、计数、概览都由组件从它派生。
+    // 文件树保持列目录时的不变内容，既不写回 archives，也不回写 archiveStates。
+    pushUnzipTick({ archivePath: event.archivePath, path: event.path, isDir: event.isDir });
+}
+
+function handleArchiveStatus(event: ArchiveEvent) {
     const status = event.status;
-    const match = archives().find((archive) => archive.path === event.archivePath || archive.multiVolume?.volumes.includes(event.archivePath));
+    const match = archiveOf(event.archivePath);
     if (!match) return;
 
     if (status.type === 'running') {
@@ -301,15 +315,6 @@ export function handleUnzipedFile(event: UnzipEventDto) {
         return;
     }
 
-    if (status.type === 'ok') {
-        // 落盘事实只写进 unzipTicks 这一条流；当前文件、高亮、计数、概览都由组件从它派生。
-        // 文件树保持列目录时的不变内容，不写回 archives，也不在 archiveStates 里存 unzippingFile 副本。
-        pushUnzipTick({ archivePath: event.archivePath, path: status.path, isDir: status.isDir });
-        // 第一个文件落盘即离开校验阶段，标题行不再显示"校验中"。
-        patchState(match.id, (state) => ({ ...state, unzipStatus: 'Running' }));
-        return;
-    }
-
     if (status.type === 'completed') {
         // Rust 侧已把落地路径写进 history.json；这里同步内存 signal，让历史视图即时可见。
         for (const destination of status.destinations) {
@@ -327,4 +332,13 @@ export function handleUnzipedFile(event: UnzipEventDto) {
         unzipedPaths.set([...unzipedPaths(), paths]);
         recentlyUnzipedPath.set(paths);
     }
+}
+
+/** 原生单条事件流按 archive/file 分流，两类状态各自落库，互不回写。 */
+export function handleUnzipedFile(event: UnzipEventDto) {
+    if (event.type === 'file') {
+        handleFileEvent(event);
+        return;
+    }
+    handleArchiveStatus(event);
 }

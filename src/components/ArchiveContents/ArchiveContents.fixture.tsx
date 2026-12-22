@@ -35,7 +35,7 @@ mount(() => (
     <View style={{ width: 600, height: 500, gap: 8 }}>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } })}
+            onPress={() => handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "running" } })}
         >
             {"触发运行中"}
         </Button>
@@ -45,12 +45,10 @@ mount(() => (
         <Button
             size="sm"
             onPress={() => {
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } });
+                handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "running" } });
+                handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/inner.txt", isDir: false });
                 handleUnzipedFile({
-                    archivePath: ARCHIVE,
-                    status: { type: "ok", path: "folder/inner.txt", isDir: false },
-                });
-                handleUnzipedFile({
+                    type: "archive",
                     archivePath: ARCHIVE,
                     status: { type: "completed", destinations: [], sourceExists: true },
                 });
@@ -60,17 +58,14 @@ mount(() => (
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "testing" } })}
+            onPress={() => handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "testing" } })}
         >
             {"触发校验中"}
         </Button>
         <Button
             size="sm"
             onPress={() =>
-                handleUnzipedFile({
-                    archivePath: ARCHIVE,
-                    status: { type: "ok", path: "folder/inner.txt", isDir: false },
-                })
+                handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/inner.txt", isDir: false })
             }
         >
             {"触发首个文件落盘"}
@@ -79,6 +74,7 @@ mount(() => (
             size="sm"
             onPress={() =>
                 handleUnzipedFile({
+                    type: "archive",
                     archivePath: ARCHIVE,
                     status: { type: "failed", message: TEST_ERROR },
                 })
@@ -89,7 +85,7 @@ mount(() => (
         <Button
             size="sm"
             onPress={() =>
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "cancelled" } })
+                handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "cancelled" } })
             }
         >
             {"触发取消"}

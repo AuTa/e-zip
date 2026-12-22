@@ -36,7 +36,7 @@ applyArchiveContents(ARCHIVE, {
 
 mount(() => (
     <View style={{ width: 360, height: 500, padding: 8, gap: 8 }}>
-        <Button size="sm" onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } })}>
+        <Button size="sm" onPress={() => handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "running" } })}>
             {"触发运行中"}
         </Button>
         <Button size="sm" onPress={() => clock.set(clock() + 5000)}>
@@ -44,28 +44,29 @@ mount(() => (
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } })}
+            onPress={() => handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/a.txt", isDir: false })}
         >
             {"触发文件落盘"}
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder", isDir: true } })}
+            onPress={() => handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder", isDir: true })}
         >
             {"触发文件夹落盘"}
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt", isDir: false } })}
+            onPress={() => handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/b.txt", isDir: false })}
         >
             {"触发第二个文件落盘"}
         </Button>
         <Button
             size="sm"
             onPress={() => {
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } });
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/b.txt", isDir: false } });
+                handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/a.txt", isDir: false });
+                handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/b.txt", isDir: false });
                 handleUnzipedFile({
+                    type: "archive",
                     archivePath: ARCHIVE,
                     status: { type: "completed", destinations: [], sourceExists: true },
                 });
@@ -77,6 +78,7 @@ mount(() => (
             size="sm"
             onPress={() =>
                 handleUnzipedFile({
+                    type: "archive",
                     archivePath: ARCHIVE,
                     status: { type: "failed", message: "Wrong password?" },
                 })
@@ -86,16 +88,17 @@ mount(() => (
         </Button>
         <Button
             size="sm"
-            onPress={() => handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "cancelled" } })}
+            onPress={() => handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "cancelled" } })}
         >
             {"触发取消"}
         </Button>
         <Button
             size="sm"
             onPress={() => {
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "running" } });
-                handleUnzipedFile({ archivePath: ARCHIVE, status: { type: "ok", path: "folder/a.txt", isDir: false } });
+                handleUnzipedFile({ type: "archive", archivePath: ARCHIVE, status: { type: "running" } });
+                handleUnzipedFile({ type: "file", archivePath: ARCHIVE, path: "folder/a.txt", isDir: false });
                 handleUnzipedFile({
+                    type: "archive",
                     archivePath: ARCHIVE,
                     status: { type: "failed", message: "Wrong password?" },
                 });

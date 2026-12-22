@@ -10,6 +10,8 @@ import {
     handleUnzipedFile,
     MAX_HISTORY,
     removeArchive,
+    runningLabel,
+    stateOf,
     unzipHistory,
     unzipTicks,
 } from "./store";
@@ -55,10 +57,24 @@ test("移除压缩包时清掉该包的落盘 tick，不影响其他包", () => 
     unzipTicks.set([]);
     applyArchiveContents("/tmp/old.7z", contentsDto("/tmp/old.7z"));
     applyArchiveContents("/tmp/keep.7z", contentsDto("/tmp/keep.7z"));
-    handleUnzipedFile({ archivePath: "/tmp/old.7z", status: { type: "ok", path: "a.txt", isDir: false } });
-    handleUnzipedFile({ archivePath: "/tmp/keep.7z", status: { type: "ok", path: "b.txt", isDir: false } });
+    handleUnzipedFile({ type: "file", archivePath: "/tmp/old.7z", path: "a.txt", isDir: false });
+    handleUnzipedFile({ type: "file", archivePath: "/tmp/keep.7z", path: "b.txt", isDir: false });
     expect(unzipTicks().length).toBe(2);
 
     removeArchive("/tmp/old.7z");
     expect(unzipTicks().map((tick) => tick.archivePath)).toEqual(["/tmp/keep.7z"]);
+});
+
+test("文件落盘只写 tick，不改写压缩包状态，校验中由 tick 派生为解压中", () => {
+    archives.set([]);
+    archiveStates.set({});
+    unzipTicks.set([]);
+    applyArchiveContents("/tmp/state.7z", contentsDto("/tmp/state.7z"));
+    handleUnzipedFile({ type: "archive", archivePath: "/tmp/state.7z", status: { type: "testing" } });
+    handleUnzipedFile({ type: "file", archivePath: "/tmp/state.7z", path: "a.txt", isDir: false });
+
+    const state = stateOf(archives()[0]!.id);
+    expect(state.unzipStatus).toBe("Testing");
+    expect(unzipTicks().length).toBe(1);
+    expect(runningLabel(state, "a.txt")).toBe("解压中");
 });

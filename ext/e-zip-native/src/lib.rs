@@ -133,22 +133,31 @@ pub enum ContentsResultDto {
     Error { message: String },
 }
 
-/// Progress reported while extracting.
-#[derive(Debug, Clone, JsObject)]
-pub struct UnzipEventDto {
-    pub archive_path: String,
-    pub status: UnzipStatusDto,
-}
-
+/// 解压事件：包生命周期与文件落盘分流成两类，但仍走同一条有序通道。
 #[derive(Debug, Clone, JsObject)]
 #[prop(tag = "type")]
-pub enum UnzipStatusDto {
+pub enum UnzipEventDto {
+    /// 压缩包生命周期状态。
+    Archive {
+        archive_path: String,
+        status: UnzipArchiveStatusDto,
+    },
+    /// 一个条目落地：相对路径 + 是否为文件夹，前端据此分别统计。
+    File {
+        archive_path: String,
+        path: String,
+        is_dir: bool,
+    },
+}
+
+/// 压缩包生命周期状态。文件落盘不写这里，避免两类状态复用同一字段。
+#[derive(Debug, Clone, JsObject)]
+#[prop(tag = "type")]
+pub enum UnzipArchiveStatusDto {
     Running,
     Testing,
     Failed { message: String },
     Cancelled,
-    /// 一个条目落地：相对路径 + 是否为文件夹，前端据此分别统计。
-    Ok { path: String, is_dir: bool },
     Completed {
         /// 本次解压最终落地的顶层路径，供内存中的历史列表即时刷新。
         destinations: Vec<String>,
@@ -373,38 +382,52 @@ impl EZip {
 
         loop {
             match rx.try_recv() {
-                Ok((path, status)) => {
-                    let status = match status {
-                        sevenz::unzip::UnzipedArchiveStatus::Running => UnzipStatusDto::Running,
-                        sevenz::unzip::UnzipedArchiveStatus::Testing => UnzipStatusDto::Testing,
-                        sevenz::unzip::UnzipedArchiveStatus::Failed(message) => {
-                            UnzipStatusDto::Failed { message }
+                Ok((path, event)) => {
+                    let archive_path = path.to_string_lossy().into_owned();
+                    let dto = match event {
+                        sevenz::unzip::UnzipEvent::Archive(status) => {
+                            let status = match status {
+                                sevenz::unzip::UnzipedArchiveStatus::Running => {
+                                    UnzipArchiveStatusDto::Running
+                                }
+                                sevenz::unzip::UnzipedArchiveStatus::Testing => {
+                                    UnzipArchiveStatusDto::Testing
+                                }
+                                sevenz::unzip::UnzipedArchiveStatus::Failed(message) => {
+                                    UnzipArchiveStatusDto::Failed { message }
+                                }
+                                sevenz::unzip::UnzipedArchiveStatus::Cancelled => {
+                                    UnzipArchiveStatusDto::Cancelled
+                                }
+                                sevenz::unzip::UnzipedArchiveStatus::Completed(
+                                    destinations,
+                                    source_exists,
+                                ) => {
+                                    // 引擎线程写 history.json；读写失败静默忽略，不影响解压主流程。
+                                    if let Some(dir) = &history_dir {
+                                        history::append(dir, &path, destinations.clone());
+                                    }
+                                    UnzipArchiveStatusDto::Completed {
+                                        destinations: destinations
+                                            .into_iter()
+                                            .map(|path| path.to_string_lossy().into_owned())
+                                            .collect(),
+                                        source_exists,
+                                    }
+                                }
+                            };
+                            UnzipEventDto::Archive {
+                                archive_path,
+                                status,
+                            }
                         }
-                        sevenz::unzip::UnzipedArchiveStatus::Cancelled => UnzipStatusDto::Cancelled,
-                        sevenz::unzip::UnzipedArchiveStatus::Ok(path, is_dir) => UnzipStatusDto::Ok {
-                            path: path.to_string_lossy().into_owned(),
-                            is_dir,
+                        sevenz::unzip::UnzipEvent::File(file) => UnzipEventDto::File {
+                            archive_path,
+                            path: file.path.to_string_lossy().into_owned(),
+                            is_dir: file.is_dir,
                         },
-                        sevenz::unzip::UnzipedArchiveStatus::Completed(destinations, source_exists) => {
-                            // 引擎线程写 history.json；读写失败静默忽略，不影响解压主流程。
-                            if let Some(dir) = &history_dir {
-                                history::append(dir, &path, destinations.clone());
-                            }
-                            UnzipStatusDto::Completed {
-                                destinations: destinations
-                                    .into_iter()
-                                    .map(|path| path.to_string_lossy().into_owned())
-                                    .collect(),
-                                source_exists,
-                            }
-                        }
                     };
-                    let _ = on_event
-                        .call_async(UnzipEventDto {
-                            archive_path: path.to_string_lossy().into_owned(),
-                            status,
-                        })
-                        .await;
+                    let _ = on_event.call_async(dto).await;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     timer(Duration::from_millis(16)).await;
