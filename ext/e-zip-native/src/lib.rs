@@ -10,7 +10,7 @@ use std::{
 };
 
 use nsh_base::theme;
-use nsh_core::{file_dialog::OpenDialog, prelude::*};
+use nsh_core::prelude::*;
 
 mod config;
 mod history;
@@ -206,8 +206,8 @@ fn config_path() -> Result<PathBuf, String> {
     Ok(dir.join("config.toml"))
 }
 
-// 原 Tauri 在 check7zVersion 时填充本地命令缓存；NSH 首列目录可能先发生，
-// 所以这里在列目录/解压前都找一次本地 7z，避免 SEVENZ_COMMAND 缓存为 None 导致静默失败。
+// 首次列目录可能早于版本检查，所以列目录/解压前都找一次本地 7z，
+// 避免 SEVENZ_COMMAND 缓存为 None 导致静默失败。
 fn ensure_7z_command() -> Result<(), String> {
     let dir = data_dir().ok_or_else(|| "no app data directory".to_owned())?;
     sevenz::sevenz_command_local(&dir).ok_or_else(|| "7-Zip 未安装".to_owned())?;
@@ -236,36 +236,33 @@ fn contents_event(result: Result<ArchiveContentsDto, String>) -> ContentsEventDt
     }
 }
 
-/// NSH counterpart of the old Tauri commands + events:
-/// - `invoke("...")` -> `EZip` methods;
-/// - `emit(...)` / `listen(...)` -> `Callback<...>` params;
-/// - Specta `Type` DTOs -> `JsObject` DTOs with camelCase props.
+/// 暴露给 TSX 的原生方法模块；进度与结果通过 `Callback<...>` 回传，DTO 用 camelCase 属性。
 #[module]
 pub struct EZip;
 
 #[module]
 impl EZip {
-    /// 原 `commands.check7zVersion`；对比已安装版本与 GitHub 最新版。
+    /// 对比本地已安装版本与 GitHub 最新版。
     pub async fn check7z_version() -> Result<SevenZipVersionDto, String> {
         let dir = data_dir().ok_or_else(|| "no app data directory".to_owned())?;
         sevenz::check_7z_version(&dir).await.map_err(err)
     }
 
-    /// 原 `commands.download7z`；macOS 按架构选择 GitHub 发布包。
+    /// 下载并安装 7-Zip；macOS 按架构选择对应的 GitHub 发布包。
     pub async fn download7z() -> Result<(), String> {
         let dir = data_dir().ok_or_else(|| "no app data directory".to_owned())?;
         sevenz::download_7z(&dir).await.map_err(err)
     }
 
-    /// 原 `dialog.open({ directory: true })`；NSH 返回 `None` 表示取消。
+    /// 打开系统文件夹选择对话框，返回选中的目录路径。
+    /// `Ok(Some(path))` 是选中路径，`Ok(None)` 是用户取消，`Err(msg)` 是弹窗失败；
+    /// 取消不算错误，TSX 侧因此看到 `Promise<string | null>`。
     pub async fn pick_target_dir() -> Result<Option<String>, String> {
-        let picked = pick_paths(OpenDialog::folders().title("选择解压目录")).await?;
-        Ok(picked
-            .and_then(|paths| paths.into_iter().next())
-            .map(|path| path.to_string_lossy().into_owned()))
+        let picked = file_dialog().title("选择解压目录").open_folder().await?;
+        Ok(picked.map(|path| path.to_string_lossy().into_owned()))
     }
 
-    /// 原 `commands.getConfig`；异步返回 DTO，避免同步模块调用时构造 JS 对象。
+    /// 读取当前配置 DTO；异步返回，避免同步模块调用时构造 JS 对象。
     pub async fn init_config() -> AppConfigDto {
         CONFIG.lock().unwrap().clone().into()
     }
@@ -290,7 +287,7 @@ impl EZip {
             .collect())
     }
 
-    /// 原 `commands.updateConfig`；异步以避免同步模块调用时缺少响应式运行时。
+    /// 更新并持久化配置；异步以避免同步模块调用时缺少响应式运行时。
     pub async fn update_config(config: AppConfigDto) -> Result<(), String> {
         let next: config::AppConfig = config.clone().into();
         let mut current = CONFIG.lock().unwrap();
@@ -302,8 +299,7 @@ impl EZip {
         Ok(())
     }
 
-    /// 原 `commands.showArchivesContents` + `showArchiveContentsEvent`。
-    /// 结果通过 `Callback<ContentsEventDto>` 回传，替代 Tauri emit/listen。
+    /// 批量列出压缩包内容，逐包通过 `Callback<ContentsEventDto>` 回传内容或错误。
     pub async fn show_archives_contents(
         paths: Vec<String>,
         password: String,
@@ -325,7 +321,7 @@ impl EZip {
         Ok(())
     }
 
-    /// 原 `commands.refreshArchiveContents` + `showArchiveContentsEvent`。
+    /// 按指定代码页重新列出单个压缩包内容，通过 `Callback<ContentsEventDto>` 回传结果或错误。
     pub async fn refresh_archive_contents(
         archive: ArchiveDto,
         password: String,
@@ -348,8 +344,7 @@ impl EZip {
         Ok(())
     }
 
-    /// 原 `commands.unzipArchives` + `unzipEvent`。
-    /// Rust 线程发进度，引擎线程轮询并回调 JS。
+    /// 批量解压压缩包；Rust 线程发进度，引擎线程轮询并回调 JS。
     pub async fn unzip_archives(
         archives: Vec<ArchiveDto>,
         target_dir: String,
@@ -443,7 +438,7 @@ impl EZip {
         sevenz::request_unzip_cancel();
     }
 
-    /// 原 `commands.deleteArchives` + `deleteEvent`。
+    /// 逐个删除压缩包，每项的删除结果通过 `Callback<DeleteEventDto>` 回传。
     pub async fn delete_archives(
         paths: Vec<String>,
         #[args(event)] on_event: Callback<DeleteEventDto>,
