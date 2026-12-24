@@ -1,48 +1,65 @@
 {
-  // See https://go.microsoft.com/fwlink/?LinkId=733558
-  // for the documentation about the tasks.json format
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "ui:dev",
+      "label": "nsh: run",
       "type": "shell",
-      // `dev` keeps running in the background
-      // ideally you should also configure a `problemMatcher`
-      // see https://code.visualstudio.com/docs/editor/tasks#_can-a-background-task-be-used-as-a-prelaunchtask-in-launchjson
+      "command": "nsh run",
       "isBackground": true,
-      // change this to your `beforeDevCommand`:
-      "command": "bun",
-      "args": [
-        "run",
-        "dev"
-      ],
+      "problemMatcher": [],
       "presentation": {
         "echo": true,
         "reveal": "always",
         "focus": false,
-        "panel": "shared",
-        "showReuseMessage": true,
-        "clear": false,
+        "panel": "dedicated",
+        "clear": true
       }
     },
     {
-      "label": "ui:build",
+      "label": "nsh: run (web)",
       "type": "shell",
-      // change this to your `beforeBuildCommand`:
-      "command": "bun",
-      "args": [
-        "run",
-        "build"
-      ]
+      "command": "nsh run --target web",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "dedicated",
+        "clear": true
+      }
     },
     {
-      "label": "tauri:dev",
+      "label": "nsh: dev (server only)",
       "type": "shell",
-      "command": "cargo build  --manifest-path ./src-tauri/Cargo.toml --no-default-features && bun run dev",
+      "command": "nsh dev --server-only",
       "isBackground": true,
-      "problemMatcher": [
-        "$tsc-watch"
-      ]
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "nsh: check",
+      "type": "shell",
+      "command": "nsh check",
+      "problemMatcher": []
+    },
+    {
+      "label": "nsh: test",
+      "type": "shell",
+      "command": "nsh test",
+      "problemMatcher": []
+    },
+    {
+      "label": "nsh: package",
+      "type": "shell",
+      "command": "nsh package",
+      "problemMatcher": []
     },
     {
       "label": "Terminate All Tasks",

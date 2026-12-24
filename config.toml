@@ -1,0 +1,5 @@
+passwords = []
+
+[target]
+dir = ""
+canInput = false
